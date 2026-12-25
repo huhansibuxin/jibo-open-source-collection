@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.35";
+static NSString *const kBMCURRENTVersion = @"0.4.36";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -78,21 +78,11 @@ static BOOL bmChangelogPresented = NO;
 }
 
 /// 根据当前偏好决定每行是否显示；键缺失（分组行 / 按钮）一律保留。
-/// 0.4.32 起设置页大幅精简，只剩「和当前灯效 / 开关有关」的行需要条件显隐。
+/// 0.4.36 起旧触发/范围/模式/配色设置已移除，只保留和开关有关的条件显隐。
 - (BOOL)bm_shouldShowKey:(NSString *)key defs:(NSUserDefaults *)defs {
     if (key == nil) return YES;
 
-    NSInteger mode = [defs integerForKey:@"BMMode"];
-    // 单色类模式：呼吸 / 流星 / 霓虹 / 氛围 / 爆闪 / 静止
-    BOOL singleColor = (mode == 1 || mode == 2 || mode == 3 || mode == 4 ||
-                        mode == 5 || mode == 8 ||
-                        mode == 13 || mode == 14 || mode == 15);
-
-    if ([key isEqual:@"BMColor"]) return singleColor;
-    if ([key isEqual:@"BMGradRainbow"]) return (mode == 0);
-    if ([key isEqual:@"BMFlowScheme"]) return (mode == 6 || mode == 7);
-
-    // 通知亮起时长：跟随「来通知亮一圈」
+    // 通知停留时长：跟随「来消息显示七彩渐变」
     if ([key isEqual:@"BMNotifySeconds"]) {
         id nf = [defs objectForKey:@"BMNotifyFlash"];
         return nf ? [nf boolValue] : YES;
@@ -243,11 +233,6 @@ static BOOL bmChangelogPresented = NO;
     if (!_bmTable) return;
     @try {
         NSUserDefaults *defs = BMPrefsSuite();
-        NSInteger mode = [defs integerForKey:@"BMMode"];
-        id rb = [defs objectForKey:@"BMGradRainbow"];
-        BOOL rainbow = rb ? [rb boolValue] : YES;
-        NSInteger start = [defs integerForKey:@"BMGradStart"];
-        NSInteger end = [defs integerForKey:@"BMGradEnd"];
         CGFloat width = [defs doubleForKey:@"BMWidth"];
         if (width < 1.0) width = 4.0;
         id br = [defs objectForKey:@"BMBrightness"];
@@ -295,32 +280,16 @@ static BOOL bmChangelogPresented = NO;
         CAGradientLayer *gradient = [CAGradientLayer layer];
         gradient.frame = strip.bounds;
         gradient.mask = mask;
-        if (mode == 6 || mode == 7 || mode == 9 || mode == 10 || mode == 11 || mode == 12) {
-            // 流水灯：多色离散示意
-            NSArray<UIColor *> *palette = @[
-                BMPreviewColor(1), BMPreviewColor(2), BMPreviewColor(3),
-                BMPreviewColor(4), BMPreviewColor(5), BMPreviewColor(6),
-                BMPreviewColor(1)
-            ];
-            NSMutableArray<id> *cg = [NSMutableArray array];
-            for (UIColor *c in palette) [cg addObject:(id)c.CGColor];
-            gradient.colors = cg;
-        } else if (rainbow) {
-            gradient.colors = @[
-                (id)[UIColor colorWithRed:0.95 green:0.20 blue:0.25 alpha:1.0].CGColor,
-                (id)[UIColor colorWithRed:1.00 green:0.55 blue:0.10 alpha:1.0].CGColor,
-                (id)[UIColor colorWithRed:1.00 green:0.85 blue:0.15 alpha:1.0].CGColor,
-                (id)[UIColor colorWithRed:0.20 green:0.85 blue:0.35 alpha:1.0].CGColor,
-                (id)[UIColor colorWithRed:0.20 green:0.75 blue:1.00 alpha:1.0].CGColor,
-                (id)[UIColor colorWithRed:0.65 green:0.30 blue:0.95 alpha:1.0].CGColor,
-                (id)[UIColor colorWithRed:0.95 green:0.20 blue:0.25 alpha:1.0].CGColor
-            ];
-        } else {
-            gradient.colors = @[
-                (id)BMPreviewColor(start).CGColor,
-                (id)BMPreviewColor(end).CGColor
-            ];
-        }
+        // 固定七色彩虹示意（七彩追光流星 / 七彩渐变共用同一套七色调色板）
+        gradient.colors = @[
+            (id)BMPreviewColor(1).CGColor,
+            (id)BMPreviewColor(2).CGColor,
+            (id)BMPreviewColor(3).CGColor,
+            (id)BMPreviewColor(4).CGColor,
+            (id)BMPreviewColor(5).CGColor,
+            (id)BMPreviewColor(6).CGColor,
+            (id)BMPreviewColor(1).CGColor
+        ];
         gradient.startPoint = CGPointMake(0.0, 0.15);
         gradient.endPoint = CGPointMake(1.0, 0.85);
         [strip.layer addSublayer:gradient];
@@ -339,12 +308,11 @@ static BOOL bmChangelogPresented = NO;
         [card addSubview:brand];
 
         NSInteger secondsV = (NSInteger)[defs doubleForKey:@"BMNotifySeconds"];
+        if (secondsV <= 0) secondsV = 8;
         BOOL notifyOn = [defs objectForKey:@"BMNotifyFlash"] ? [defs boolForKey:@"BMNotifyFlash"] : YES;
-        NSString *summary = [NSString stringWithFormat:@"灯带宽 %.0f pt · 亮度 %.0f%% · 来通知%@",
-                             width, brightness * 100.0, notifyOn ? @"亮一圈" : @"不亮"];
-        if (notifyOn && secondsV > 0) {
-            summary = [summary stringByAppendingFormat:@"（%ld 秒）", (long)secondsV];
-        }
+        NSString *summary = notifyOn
+            ? [NSString stringWithFormat:@"七彩追光流星 · 灯带宽 %.0f pt · 来消息切七彩渐变 %ld 秒", width, (long)secondsV]
+            : [NSString stringWithFormat:@"七彩追光流星 · 灯带宽 %.0f pt · 来消息不变效", width];
         UILabel *detail = [[UILabel alloc] initWithFrame:CGRectMake(30.0, 140.0,
                                                                    card.bounds.size.width - 48.0, 18.0)];
         detail.text = summary;
@@ -369,6 +337,12 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.36\n"
+        @"· 固定双灯效：主屏 / 锁屏常显「七彩追光流星」，进入 App 隐藏\n"
+        @"· 任意界面来消息切为「七彩渐变」，默认停留 8 秒后自动恢复；多条消息重新计时\n"
+        @"· 去掉 1 秒轮询与视图树扫描：通知 / 锁屏 / 前台 App / 回主屏全部改为精确事件命中\n"
+        @"· 改用独立透明叠加窗口，主屏、锁屏、App 内来消息都能显示，且不拦截触控\n"
+        @"· 移除无效旧设置项：灯光模式、单色、彩虹渐变、流水配色、常态显示、显示范围、全屏隐藏\n\n"
         @"0.4.35\n"
         @"· 新增 3 种沿屏绕行的灯效：环绕跑马灯、双向对流、乒乓往返\n"
         @"· 关于组新增「添加作者源」，点一下直接跳 Sileo 添加源\n\n"
@@ -620,9 +594,10 @@ static BOOL BMPostTestNotify(void) {
 
 - (void)testNotify {
     BOOL ok = BMPostTestNotify();
+    NSString *msg = ok ? @"已发出测试信号，回到桌面 / 锁屏或留在任意 App，边框应立刻从「七彩追光流星」切为「七彩渐变」，停留设定秒数后自动恢复。"
+                       : @"测试通道不可用，请直接发一条微信消息验证。";
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"通知灯效测试"
-                                                              message:(ok ? @"已发出测试信号，回到桌面等 1–2 秒，边框应整圈亮起后自动收起。\n\n如果没反应：把「来通知亮一圈」关掉再打开一次，再点这个按钮。"
-                                                                           : @"测试通道不可用，请直接发一条微信消息验证。")
+                                                              message:msg
                                                        preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:a animated:YES completion:nil];

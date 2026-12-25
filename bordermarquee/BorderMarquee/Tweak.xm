@@ -3,33 +3,29 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <notify.h>
 #import <sys/sysctl.h>
+#import <objc/runtime.h>
 #import "BMPrefs.h"
 
 // ============================================================================
 // BorderMarquee —— 屏幕内边缘四周边框跑马灯
 //
-// 灯带紧贴屏幕内边缘（圆角跟随屏幕曲率），沿四周循环滚动：
-//   模式 0 彩色渐变：彩虹 / 起止两色描边 + 圆点灯珠滚动
-//   模式 1 呼吸灯：单色灯珠 + 透明度呼吸起伏
-//   模式 2 追光流星：一颗高亮灯珠沿边框追逐，带光晕拖尾
-//   模式 3 霓虹灯：连续灯管 + 强辉光，明暗缓慢脉动
-//   模式 4 氛围灯：低亮度大范围柔光，极缓慢起伏
-//   模式 5 爆闪灯：连续灯条高速通断闪烁
-//   模式 6 流水灯：调色板各色灯珠依次环绕流转
-//   模式 7 屏幕流水灯：顶部中心出发，左右两股灯条沿边框等速反向流动
-//   模式 8 常亮静止：整圈灯环静态常亮
-//   模式 9 七彩呼吸：透明度呼吸起伏 + 七色自动切换
-//   模式 10 七彩爆闪：高速硬切通断 + 逐闪换七色
-//   模式 11 七彩渐变：连续灯管七色缓慢流转
-//   模式 12 七彩追光流星：单珠追逐 + 七色循环
-//
-// 触发场景：0 常亮 / 1 仅充电 / 2 通知提醒
+// 行为（0.4.36 起，固定双灯效 + 事件驱动，去掉全部轮询 / 视图树扫描）：
+//   - 主屏 / 锁屏：常显「七彩追光流星」（模式 12，单珠追逐 + 七色循环）
+//   - 进入前台 App：隐藏
+//   - 任意界面（主屏 / 锁屏 / App 内）来消息：切为「七彩渐变」（模式 11），
+//     停留 BMNotifySeconds（默认 8 秒）后恢复：主屏/锁屏回到追光流星，App 内隐藏
+//   - 多条消息在计时内再次到达：重新计时
+//   - 全部状态由精确事件驱动：
+//       通知      → BBServer _addBulletin:
+//       锁屏/解锁 → SBLockScreenManager _reallySetUILocked:
+//       前台 App  → SBDeviceApplicationSceneHandle _didUpdateClientSettingsWithDiff:transitionContext:
+//       回到主屏  → SBHomeScreenViewController viewDidAppear:
+//       充电/电量 → UIDevice 通知；偏好变更 → NSUserDefaults 通知；测试按钮 → Darwin 通知
 //
 // 约束：
-//   - 覆盖层 userInteractionEnabled = NO，hitTest 返回 nil，绝不拦截触控
-//   - 渲染走 CAAnimation（渲染服务驱动），不 CADisplayLink、不定时器重绘
-//   - 锁屏 / 息屏自动隐藏；低功耗
-//   - SpringBoard 侧 dylib 不使用 block，不使用静态 CFString 字面量：
+//   - 独立安全叠加窗口（level 10000），hitTest 恒返回 nil，绝不拦截触控
+//   - 主屏 / 锁屏 / 前台 App 之上都能显示；渲染走 CAAnimation（渲染服务驱动）
+//   - SpringBoard 侧 dylib 不使用 block、不使用静态 CFString 字面量：
 //     选择器 sel_registerName，字符串运行时构造，定时器 target/selector
 // ============================================================================
 
@@ -92,6 +88,25 @@ static CGFloat BMDisplayCornerRadius(CGFloat fallback) {
     }
     if (!isfinite(r) || r < 8.0 || r > 80.0) return fallback;
     return r;
+}
+
+/// 顶部安全区：优先取当前覆盖窗口，取不到时退回 SpringBoard 其他窗口的最大值
+static CGFloat BMTopSafeAreaIn(UIWindow *preferred) {
+    CGFloat best = 0.0;
+    if (preferred) {
+        CGFloat t = preferred.safeAreaInsets.top;
+        if (isfinite(t) && t > best && t < 120.0) best = t;
+    }
+    if (best < 55.0) {
+        @try {
+            for (UIWindow *w in [UIApplication sharedApplication].windows) {
+                CGFloat t = w.safeAreaInsets.top;
+                if (isfinite(t) && t > best && t < 120.0) best = t;
+            }
+        } @catch (id e) {
+        }
+    }
+    return best;
 }
 
 static UIColor *BMPresetColor(NSInteger index) {
@@ -329,14 +344,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 /// 实测顶部安全区：刘海机型 47、灵动岛机型 59、无刘海机型 20（全屏 / 无状态栏场景为 0）。
 /// 用系统实测值代替机型白名单，新机型不需要再补型号。
 - (CGFloat)measuredTopSafeArea {
-    UIWindow *w = self.window;
-    if (!w) {
-        for (UIWindow *cand in [UIApplication sharedApplication].windows) {
-            if (!cand.hidden) { w = cand; break; }
-        }
-    }
-    if (!w) return 0.0;
-    CGFloat t = w.safeAreaInsets.top;
+    CGFloat t = BMTopSafeAreaIn(self.window);
     if (!isfinite(t) || t < 0.0 || t > 120.0) return 0.0;
     return t;
 }
@@ -666,7 +674,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 - (BOOL)configChanged {
     CGFloat width = [self currentLineWidth];
     CGFloat speed = [BMPrefs doubleKey:kBMSpeed default:0.5];
-    NSInteger mode = [BMPrefs intKey:kBMMode default:0];
+    NSInteger mode = self.notifyActive ? 11 : 12;   // 固定：来消息七彩渐变 / 平时七彩追光流星
     NSInteger color = [BMPrefs intKey:kBMColor default:0];
     NSInteger direction = [BMPrefs intKey:kBMDirection default:0];
     CGFloat beadSize = [BMPrefs doubleKey:kBMBeadSize default:6.0];
@@ -687,7 +695,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     NSInteger gradStart = [BMPrefs intKey:BMGradStart default:5];
     NSInteger gradEnd = [BMPrefs intKey:BMGradEnd default:6];
     CGFloat brightness = [self currentBrightness];
-    BOOL pauseOnState = [BMPrefs boolKey:BMPauseOnState default:NO];
+    BOOL pauseOnState = NO;   // 新逻辑不再暂停滚动（原设置项已移除）
     NSInteger flowScheme = [BMPrefs intKey:BMFlowScheme default:0];
     BOOL nightDim = self.nightDimmed;
     BOOL notchWrap = [BMPrefs boolKey:kBMNotchWrap default:NO];
@@ -723,7 +731,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGFloat speed = [BMPrefs doubleKey:kBMSpeed default:0.5];
     if (speed < 0.0) speed = 0.0;
     if (speed > 1.0) speed = 1.0;
-    NSInteger mode = [BMPrefs intKey:kBMMode default:0];
+    NSInteger mode = self.notifyActive ? 11 : 12;   // 固定：来消息七彩渐变 / 平时七彩追光流星
     NSInteger color = [BMPrefs intKey:kBMColor default:0];
     NSInteger direction = [BMPrefs intKey:kBMDirection default:0];
     CGFloat beadSize = [BMPrefs doubleKey:kBMBeadSize default:6.0];
@@ -752,7 +760,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     NSInteger gradStart = [BMPrefs intKey:BMGradStart default:5];
     NSInteger gradEnd = [BMPrefs intKey:BMGradEnd default:6];
     CGFloat brightness = [self currentBrightness];
-    BOOL pauseOnState = [BMPrefs boolKey:BMPauseOnState default:NO];
+    BOOL pauseOnState = NO;   // 新逻辑不再暂停滚动（原设置项已移除）
     NSInteger flowScheme = [BMPrefs intKey:BMFlowScheme default:0];
     BOOL nightDim = self.nightDimmed;
     BOOL notchWrap = [BMPrefs boolKey:kBMNotchWrap default:NO];
@@ -1319,32 +1327,74 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 @end
 
+// ============================================================================
+// 叠加窗口：独立高阶层级（level 10000），主屏 / 锁屏 / 前台 App 之上都能显示
+// 全程不接收触控（hitTest 恒返回 nil），不拦截系统与 App 触摸
+// ============================================================================
+@interface BMOverlayWindow : UIWindow
+@end
+
+@implementation BMOverlayWindow
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    return nil;
+}
+
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    return NO;
+}
+
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)_canBecomeKeyWindow { return NO; }
+- (BOOL)_canAffectStatusBarAppearance { return NO; }
+// 与已验证的 SpringBoard 悬浮窗一致：安全窗口，锁屏上也能显示
++ (BOOL)_isSecure { return YES; }
+- (BOOL)_isSecure { return YES; }
+- (BOOL)_shouldCreateContextAsSecure { return YES; }
+
+@end
+
+// 仅用于编译期声明私有状态方法，运行时通过 Logos %hook 精确挂载
+@interface SBDeviceApplicationSceneHandle : NSObject
+- (BOOL)isEffectivelyForeground;
+@end
+
 @interface BMManager : NSObject
 
 + (instancetype)shared;
 - (void)start;
+- (void)onNotificationReceived;
+- (void)onTestNotify;
+- (void)onLockStateChanged:(NSNumber *)locked;
+- (void)onSceneForegroundUpdate:(NSArray *)info;
+- (void)onHomeAppeared;
+- (void)onBatteryChangedOnMain;
+- (void)onPrefsChangedOnMain;
 
 @end
 
 @interface BMManager () {
+    BMOverlayWindow *_overlayWindow;
     BMBorderView *_borderView;
     BMIslandView *_islandView;
-    NSTimer *_pollTimer;
-    int _testNotifyToken;
-    uint64_t _lastTestState;
+    NSTimer *_notifyTimer;
+    NSTimer *_bootTimer;
+    BOOL _started;
+    BOOL _sbReady;
     BOOL _locked;
-    BOOL _screenOff;
-    BOOL _charging;
-    BOOL _isLockScreen;
     BOOL _inForegroundApp;
     BOOL _lowPower;
     BOOL _prefsDirty;
-    CGFloat _batteryLevel;
-    CFAbsoluteTime _notifyUntil;
-    int _lockToken;
-    BOOL _lastBannerSeen;
+    BOOL _notifyActive;
+    __weak id _fgSceneHandle;
 }
 @end
+
+static void BMTestNotifyCallback(CFNotificationCenterRef center, void *observer, CFStringRef name,
+                                 const void *object, CFDictionaryRef userInfo) {
+    BMManager *mgr = (__bridge BMManager *)observer;
+    [mgr performSelectorOnMainThread:BMSel("onTestNotify") withObject:nil waitUntilDone:NO];
+}
 
 @implementation BMManager
 
@@ -1357,203 +1407,198 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 }
 
 - (void)start {
-    if (_pollTimer) return;
-
-    // 锁屏 Darwin 通知：仅注册检查令牌，轮询读状态（不使用 block 回调）
-    notify_register_check("com.apple.springboard.lockcomplete", &_lockToken);
-    // 设置页「试一下通知灯效」用的测试通道：Preferences 端 notify_post，这里比对 state 变化触发
-    _testNotifyToken = 0;
-    _lastTestState = 0;
-    if (notify_register_check("com.jiboteng.bordermarquee.test", &_testNotifyToken) == NOTIFY_STATUS_OK) {
-        notify_get_state(_testNotifyToken, &_lastTestState);
-    }
+    if (_started) return;
+    _started = YES;
 
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-    // 充电状态监听（target/selector，无 block）
+    // 电量 / 低电量红闪（事件驱动，无轮询）
     [nc addObserver:self
            selector:BMSel("onBatteryChanged:")
                name:UIDeviceBatteryStateDidChangeNotification
              object:nil];
-    // 偏好变更即时刷新（不必等下一轮轮询）
+    [nc addObserver:self
+           selector:BMSel("onBatteryChanged:")
+               name:UIDeviceBatteryLevelDidChangeNotification
+             object:nil];
+    // 偏好变更即时刷新（事件驱动，无轮询）
     [nc addObserver:self
            selector:BMSel("onPrefsChanged:")
                name:NSUserDefaultsDidChangeNotification
              object:nil];
 
-    // 延迟首次轮询：等 SpringBoard 完成启动，避免在 dyld 初始化阶段触碰任何私有对象
-    _pollTimer = [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceNow:2.5]
-                                          interval:1.0
-                                            target:self
-                                          selector:BMSel("poll:")
-                                          userInfo:nil
-                                           repeats:YES];
-    [[NSRunLoop mainRunLoop] addTimer:_pollTimer forMode:NSRunLoopCommonModes];
+    // 设置页「试一下通知灯效」：Darwin 通知事件直达
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                    (__bridge const void *)self,
+                                    BMTestNotifyCallback,
+                                    (__bridge CFStringRef)BMStr("com.jiboteng.bordermarquee.test"),
+                                    NULL,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
+
+    // 一次性启动探针：等 SpringBoard 就绪后读初态并首次评估（只触发一次，不是轮询）
+    _bootTimer = [NSTimer timerWithTimeInterval:2.5
+                                         target:self
+                                       selector:BMSel("bootProbe:")
+                                       userInfo:nil
+                                        repeats:NO];
+    [[NSRunLoop mainRunLoop] addTimer:_bootTimer forMode:NSRunLoopCommonModes];
 }
 
-- (UIWindow *)topWindow {
-    UIApplication *app = [UIApplication sharedApplication];
-    UIWindow *win = nil;
-    for (UIWindow *w in app.windows) {
-        if (w.hidden) continue;
-        if (win == nil || w.windowLevel >= win.windowLevel) win = w;
-    }
-    // 没有可见窗口时返回 nil，由 poll 兜底判定为未就绪
-    return win;
-}
-
-- (void)onBatteryChanged:(NSNotification *)note {
-    [self refreshCharging];
-    [self evaluateVisibility];
-}
-
-- (void)onPrefsChanged:(NSNotification *)note {
-    _prefsDirty = YES;
-}
-
-- (void)refreshCharging {
-    UIDevice *device = [UIDevice currentDevice];
-    if (!device.batteryMonitoringEnabled) {
-        device.batteryMonitoringEnabled = YES;
-    }
-    UIDeviceBatteryState state = device.batteryState;
-    _charging = (state == UIDeviceBatteryStateCharging ||
-                 state == UIDeviceBatteryStateFull);
-    _batteryLevel = device.batteryLevel;
-    // 低电量：电量 <= 20% 且非未知状态
-    _lowPower = (device.batteryLevel > 0.0 && device.batteryLevel <= 0.20);
-}
-
-- (void)refreshLockState {
-    uint64_t state = 0;
-    if (_lockToken != 0) {
-        notify_get_state(_lockToken, &state);
-    }
-    _locked = (state != 0);
-    // 不触碰 SBBacklightController 等私有控制器（启动期过早初始化会崩溃）；
-    // 息屏按锁屏状态推断，无可见窗口时在 poll 里再兜底判定。
-    _screenOff = _locked;
-}
-
-/// 层级里是否出现通知横幅（跨版本类名兜底匹配，限制遍历节点数避免拖慢主线程）
-- (BOOL)hierarchyHasBanner:(UIView *)root {
-    if (!root) return NO;
-    NSMutableArray *stack = [NSMutableArray arrayWithObject:root];
-    NSInteger budget = 600;
-    while (stack.count && budget-- > 0) {
-        UIView *v = stack.lastObject;
-        [stack removeLastObject];
-        NSString *name = NSStringFromClass(v.class);
-        if ([name containsString:BMStr("Banner")] ||
-            [name containsString:BMStr("NotificationBanner")] ||
-            ([name containsString:BMStr("PlatterView")] && [name containsString:BMStr("Notification")]) ||
-            [name containsString:BMStr("Bulletin")]) {
-            if (!v.hidden && v.alpha > 0.02) {
-                BMDebugLog(BMStr("banner hit: %@"), name);
-                return YES;
-            }
-        }
-        [stack addObjectsFromArray:v.subviews];
-    }
-    return NO;
-}
-
-/// 汇总所有窗口：UIApplication.windows 在 SpringBoard 里可能漏掉某些 scene 的窗口
-- (NSArray<UIWindow *> *)allWindows {
-    NSMutableArray *arr = [NSMutableArray array];
-    for (UIWindow *w in [UIApplication sharedApplication].windows) {
-        if (w && ![arr containsObject:w]) [arr addObject:w];
-    }
+- (void)bootProbe:(NSTimer *)timer {
+    _bootTimer = nil;
     @try {
-        for (UIScene *s in [[UIApplication sharedApplication] connectedScenes]) {
-            if (![s isKindOfClass:[UIWindowScene class]]) continue;
-            UIWindowScene *ws = (UIWindowScene *)s;
-            for (UIWindow *w in ws.windows) {
-                if (w && ![arr containsObject:w]) [arr addObject:w];
+        Class cls = NSClassFromString(BMStr("SBLockScreenManager"));
+        Method sm = cls ? class_getClassMethod(cls, BMSel("sharedInstance")) : NULL;
+        if (sm) {
+            id (*sharedImp)(id, SEL) = (id (*)(id, SEL))method_getImplementation(sm);
+            id lockMgr = sharedImp((id)cls, BMSel("sharedInstance"));
+            Method lm = lockMgr ? class_getInstanceMethod(object_getClass(lockMgr), BMSel("isUILocked")) : NULL;
+            if (lm) {
+                BOOL (*lockedImp)(id, SEL) = (BOOL (*)(id, SEL))method_getImplementation(lm);
+                _locked = lockedImp(lockMgr, BMSel("isUILocked"));
             }
         }
     } @catch (id e) {
     }
-    return arr;
+    [self refreshBattery];
+    _sbReady = YES;
+    [self evaluateVisibility];
 }
 
-/// 通知横幅不一定在最高层窗口里，所以把所有可见窗口都过一遍（限制总节点数，避免拖慢主线程）
-- (BOOL)anyBannerVisible {
-    NSInteger budget = 2500;
-    for (UIWindow *w in [self allWindows]) {
-        if (!w || w.hidden || w.alpha < 0.02) continue;
-        NSString *wn = NSStringFromClass(w.class);
-        if ([wn containsString:BMStr("Banner")] || [wn containsString:BMStr("Bulletin")]) {
-            if (w.bounds.size.height > 1.0) {
-                BMDebugLog(BMStr("banner window: %@"), wn);
-                return YES;
-            }
-        }
-        NSMutableArray *stack = [NSMutableArray arrayWithObject:w];
-        while (stack.count && budget-- > 0) {
-            UIView *v = stack.lastObject;
-            [stack removeLastObject];
-            NSString *name = NSStringFromClass(v.class);
-            if (([name containsString:BMStr("Banner")] ||
-                 [name containsString:BMStr("Bulletin")]) && !v.hidden && v.alpha > 0.02) {
-                BMDebugLog(BMStr("banner hit: %@"), name);
-                return YES;
-            }
-            [stack addObjectsFromArray:v.subviews];
-        }
-        if (budget <= 0) break;
+- (void)refreshBattery {
+    UIDevice *device = [UIDevice currentDevice];
+    if (!device.batteryMonitoringEnabled) {
+        device.batteryMonitoringEnabled = YES;
     }
-    return NO;
+    _lowPower = (device.batteryLevel > 0.0 && device.batteryLevel <= 0.20);
 }
 
-/// 层级是否处于锁屏界面（主屏图标 / Dock 出现即视为已解锁）
-- (BOOL)hierarchyIsLockScreen:(UIView *)root {
-    if (!root) return NO;
-    NSMutableArray *stack = [NSMutableArray arrayWithObject:root];
-    while (stack.count) {
-        UIView *v = stack.lastObject;
-        [stack removeLastObject];
-        NSString *name = NSStringFromClass(v.class);
-        if ([name containsString:BMStr("DockView")] ||
-            [name containsString:BMStr("IconListView")] ||
-            [name containsString:BMStr("AppLibrary")]) {
-            return NO;
-        }
-        if ([name containsString:BMStr("LockScreen")] ||
-            [name containsString:BMStr("AwayView")] ||
-            [name containsString:BMStr("Passcode")]) {
-            return YES;
-        }
-        [stack addObjectsFromArray:v.subviews];
+- (void)onBatteryChanged:(NSNotification *)note {
+    if (![NSThread isMainThread]) {
+        [self performSelectorOnMainThread:BMSel("onBatteryChangedOnMain") withObject:nil waitUntilDone:NO];
+        return;
     }
-    return NO;
+    [self onBatteryChangedOnMain];
 }
 
-/// 层级里是否存在可见的主屏标识（Dock / 图标列表 / 资源库）
-- (BOOL)hierarchyHasVisibleHomeMarker:(UIView *)root {
-    if (!root) return NO;
-    NSMutableArray *stack = [NSMutableArray arrayWithObject:root];
-    while (stack.count) {
-        UIView *v = stack.lastObject;
-        [stack removeLastObject];
-        if (!v.hidden && v.alpha > 0.01) {
-            NSString *name = NSStringFromClass(v.class);
-            if ([name containsString:BMStr("DockView")] ||
-                [name containsString:BMStr("IconListView")] ||
-                [name containsString:BMStr("AppLibrary")] ||
-                [name containsString:BMStr("HomeScreen")]) {
-                return YES;
-            }
-        }
-        [stack addObjectsFromArray:v.subviews];
+- (void)onBatteryChangedOnMain {
+    [self refreshBattery];
+    [self evaluateVisibility];
+}
+
+- (void)onPrefsChanged:(NSNotification *)note {
+    if (![NSThread isMainThread]) {
+        [self performSelectorOnMainThread:BMSel("onPrefsChangedOnMain") withObject:nil waitUntilDone:NO];
+        return;
     }
-    return NO;
+    [self onPrefsChangedOnMain];
 }
 
-/// 是否处于前台 App 全屏界面：非锁屏、且层级里没有可见主屏标识
-- (BOOL)hierarchyIsForegroundApp:(UIView *)root {
-    if (!root) return NO;
-    if ([self hierarchyIsLockScreen:root]) return NO;
-    return ![self hierarchyHasVisibleHomeMarker:root];
+- (void)onPrefsChangedOnMain {
+    _prefsDirty = YES;
+    [self evaluateVisibility];
+}
+
+// ---------- 精确事件入口 ----------
+
+/// 通知入库总口：锁屏 / 桌面 / App 内所有新通知都会经过 BBServer _addBulletin:（后台线程回调）
+- (void)onNotificationReceived {
+    if (![NSThread isMainThread]) {
+        [self performSelectorOnMainThread:BMSel("onNotificationReceived") withObject:nil waitUntilDone:NO];
+        return;
+    }
+    [self flashForNotification];
+}
+
+- (void)onTestNotify {
+    if (![NSThread isMainThread]) {
+        [self performSelectorOnMainThread:BMSel("onTestNotify") withObject:nil waitUntilDone:NO];
+        return;
+    }
+    [self flashForNotification];
+}
+
+/// 锁屏状态变化：SBLockScreenManager _reallySetUILocked:
+- (void)onLockStateChanged:(NSNumber *)locked {
+    if (![NSThread isMainThread]) {
+        [self performSelectorOnMainThread:BMSel("onLockStateChanged:") withObject:locked waitUntilDone:NO];
+        return;
+    }
+    BOOL v = [locked boolValue];
+    if (_locked == v) return;
+    _locked = v;
+    BMDebugLog(BMStr("lock state %d"), v);
+    [self evaluateVisibility];
+}
+
+/// 前台 App 切换：SBDeviceApplicationSceneHandle client settings 更新回调
+- (void)onSceneForegroundUpdate:(NSArray *)info {
+    if (![NSThread isMainThread]) {
+        [self performSelectorOnMainThread:BMSel("onSceneForegroundUpdate:") withObject:info waitUntilDone:NO];
+        return;
+    }
+    if (info.count < 2) return;
+    BOOL fg = [info[0] boolValue];
+    id handle = (info[1] == [NSNull null]) ? nil : info[1];
+    if (fg) {
+        _fgSceneHandle = handle;
+        if (_inForegroundApp) return;
+        _inForegroundApp = YES;
+    } else {
+        // 只认当前前台 scene 的后台回调，忽略其他后台 App scene 的噪音
+        if (handle == nil || handle != _fgSceneHandle) return;
+        _fgSceneHandle = nil;
+        if (!_inForegroundApp) return;
+        _inForegroundApp = NO;
+    }
+    BMDebugLog(BMStr("foreground app %d"), fg);
+    [self evaluateVisibility];
+}
+
+/// 回到主屏（桌面控制器重新出现）：兜底清掉前台 App 标记
+- (void)onHomeAppeared {
+    if (![NSThread isMainThread]) {
+        [self performSelectorOnMainThread:BMSel("onHomeAppeared") withObject:nil waitUntilDone:NO];
+        return;
+    }
+    if (!_sbReady) {
+        _fgSceneHandle = nil;
+        _inForegroundApp = NO;
+        return;
+    }
+    BOOL changed = (_inForegroundApp || _fgSceneHandle != nil);
+    _fgSceneHandle = nil;
+    _inForegroundApp = NO;
+    if (changed) BMDebugLog(BMStr("home appeared"));
+    [self evaluateVisibility];
+}
+
+- (void)flashForNotification {
+    if (!_sbReady) return;
+    if (![BMPrefs boolKey:BMNotifyFlash default:YES]) return;
+    double seconds = [BMPrefs doubleKey:kBMNotifySeconds default:8.0];
+    if (!isfinite(seconds) || seconds < 1.0) seconds = 1.0;
+    if (seconds > 15.0) seconds = 15.0;
+    if (_notifyTimer) {
+        [_notifyTimer invalidate];
+        _notifyTimer = nil;
+    }
+    _notifyActive = YES;
+    _notifyTimer = [NSTimer timerWithTimeInterval:seconds
+                                           target:self
+                                         selector:BMSel("notifyTimeout:")
+                                         userInfo:nil
+                                          repeats:NO];
+    [[NSRunLoop mainRunLoop] addTimer:_notifyTimer forMode:NSRunLoopCommonModes];
+    BMDebugLog(BMStr("notify start %.1fs (inApp=%d locked=%d)"), seconds, _inForegroundApp, _locked);
+    [self evaluateVisibility];
+}
+
+- (void)notifyTimeout:(NSTimer *)timer {
+    if (timer != _notifyTimer) return;
+    _notifyTimer = nil;
+    _notifyActive = NO;
+    BMDebugLog(BMStr("notify end (inApp=%d locked=%d)"), _inForegroundApp, _locked);
+    [self evaluateVisibility];
 }
 
 /// 当前是否处于夜间定时熄灭时段（支持跨零点）
@@ -1570,66 +1615,64 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return (hour >= start || hour < end);
 }
 
-- (void)poll:(NSTimer *)timer {
-    UIWindow *win = [self topWindow];
-    // SpringBoard 尚未就绪 / 无可见窗口：不附着、不触碰任何私有对象
-    if (!win) {
-        [self detachOverlay];
-        return;
-    }
+// ---------- 独立叠加窗口 ----------
 
-    [self refreshLockState];
-    [self refreshCharging];
-    _isLockScreen = [self hierarchyIsLockScreen:win];
+- (UIWindowScene *)mainWindowScene {
+    UIWindowScene *fallback = nil;
     @try {
-        _inForegroundApp = [self hierarchyIsForegroundApp:win];
-    } @catch (id e) {
-        _inForegroundApp = NO;
-    }
-
-    BOOL bannerNow = [self anyBannerVisible];
-    // 设置页测试按钮：state 变了就当作一次通知
-    if (_testNotifyToken != 0) {
-        uint64_t st = 0;
-        if (notify_get_state(_testNotifyToken, &st) == NOTIFY_STATUS_OK) {
-            if (st != _lastTestState) {
-                _lastTestState = st;
-                [self flashForNotification];
-                bannerNow = NO;   // 用通知点亮路径，不污染横幅检测状态
-            }
+        for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
+            if (![s isKindOfClass:[UIWindowScene class]]) continue;
+            UIWindowScene *ws = (UIWindowScene *)s;
+            if (ws.screen == [UIScreen mainScreen]) return ws;
+            if (!fallback) fallback = ws;
         }
+    } @catch (id e) {
     }
-    if (bannerNow && !_lastBannerSeen) {
-        [self flashForNotification];
-    }
-    _lastBannerSeen = bannerNow;
-
-    [self evaluateVisibility];
+    return fallback;
 }
 
-- (void)flashForNotification {
-    // 通知点亮独立于「常态显示条件」：开关打开后，常亮 / 仅充电 / 仅通知下收到横幅都会亮
-    if (![BMPrefs boolKey:BMNotifyFlash default:YES]) return;
-    double seconds = [BMPrefs doubleKey:kBMNotifySeconds default:5.0];
-    if (seconds < 1.0) seconds = 1.0;
-    if (seconds > 15.0) seconds = 15.0;
-    _notifyUntil = CFAbsoluteTimeGetCurrent() + seconds;
+- (BMOverlayWindow *)overlayWindowIfNeeded {
+    if (_overlayWindow && _overlayWindow.windowScene) return _overlayWindow;
+    _overlayWindow = nil;
+    UIWindowScene *scene = [self mainWindowScene];
+    if (!scene) return nil;
+
+    BMOverlayWindow *w = [[BMOverlayWindow alloc] initWithWindowScene:scene];
+    w.frame = scene.coordinateSpace.bounds;
+    w.windowLevel = 10000.0;
+    w.backgroundColor = [UIColor clearColor];
+    w.opaque = NO;
+    w.userInteractionEnabled = NO;
+
+    UIViewController *vc = [[UIViewController alloc] init];
+    vc.view.backgroundColor = [UIColor clearColor];
+    vc.view.frame = w.bounds;
+    vc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    w.rootViewController = vc;
+    w.hidden = YES;
+    _overlayWindow = w;
+    return w;
 }
 
 - (void)ensureOverlayAttached {
-    UIWindow *win = [self topWindow];
+    BMOverlayWindow *win = [self overlayWindowIfNeeded];
     if (!win) return;
+    UIView *host = win.rootViewController.view ?: (UIView *)win;
 
     if (!_borderView) {
-        _borderView = [[BMBorderView alloc] initWithFrame:win.bounds];
+        _borderView = [[BMBorderView alloc] initWithFrame:host.bounds];
         _borderView.userInteractionEnabled = NO;
+        _borderView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         BMDebugLog(BMStr("overlay attached to window"));
     }
-    if (_borderView.superview != win) {
-        [win addSubview:_borderView];
+    if (_borderView.superview != host) {
+        [host addSubview:_borderView];
     }
-    _borderView.frame = win.bounds;
-    [win bringSubviewToFront:_borderView];
+    if (!CGRectEqualToRect(_borderView.frame, host.bounds)) {
+        _borderView.frame = host.bounds;
+    }
+    [host bringSubviewToFront:_borderView];
+    win.hidden = NO;
 }
 
 /// 灵动岛环：只有灵动岛机型（竖屏、顶部安全区 ≥ 55）才挂；
@@ -1639,7 +1682,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGRect b = win.bounds;
     if (b.size.width <= 0.0 || b.size.height <= 0.0) return CGRectZero;
     if (b.size.width > b.size.height) return CGRectZero;   // 横屏不画
-    CGFloat top = win.safeAreaInsets.top;
+    CGFloat top = BMTopSafeAreaIn(win);
     if (!isfinite(top) || top < 55.0) return CGRectZero;   // 刘海 47 / 无刘海 20 一律不画
 
     CGFloat scale = b.size.width / 393.0;                  // 以 iPhone 14 Pro 为基准
@@ -1674,9 +1717,10 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return f;
 }
 
-/// 岛环挂载：显隐完全由自己的开关决定，和主边框的触发场景 / 全屏隐藏互不牵连
-- (void)syncIslandOverlay:(BOOL)show win:(UIWindow *)win {
-    if (!show || !win) {
+/// 岛环挂载：显示规则与主灯带一致（主屏/锁屏常显，App 内隐藏，来消息跟着切七彩渐变）
+- (void)syncIslandOverlay:(BOOL)show win:(BMOverlayWindow *)win {
+    UIView *host = win.rootViewController.view ?: (UIView *)win;
+    if (!show || !win || !host) {
         if (_islandView) {
             [_islandView pauseAnimations];
             [_islandView removeFromSuperview];
@@ -1691,19 +1735,18 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGFloat width = [_islandView currentLineWidth];
     CGRect f = [self islandFrameInWindow:win lineWidth:width];
     if (CGRectIsEmpty(f)) {
-        // 非灵动岛机型 / 横屏：直接不挂，避免在状态栏乱画一条线
         [_islandView pauseAnimations];
         [_islandView removeFromSuperview];
         _islandView = nil;
         return;
     }
-    if (_islandView.superview != win) {
-        [win addSubview:_islandView];
+    if (_islandView.superview != host) {
+        [host addSubview:_islandView];
     }
     if (!CGRectEqualToRect(_islandView.frame, f)) {
         _islandView.frame = f;
     }
-    [win bringSubviewToFront:_islandView];
+    [host bringSubviewToFront:_islandView];
 }
 
 - (void)detachBorder {
@@ -1725,61 +1768,49 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 - (void)detachOverlay {
     [self detachBorder];
     [self detachIsland];
+    if (_overlayWindow) {
+        _overlayWindow.hidden = YES;
+    }
 }
 
 - (void)evaluateVisibility {
+    if (!_sbReady) return;
     BOOL enabled = [BMPrefs boolKey:kBMEnabled default:YES];
-    BOOL notifyActive = (CFAbsoluteTimeGetCurrent() < _notifyUntil);
     BOOL night = [self isNightTime];
     BOOL nightDim = night && [BMPrefs boolKey:BMNightDim default:NO];
     BOOL nightOff = night && !nightDim;   // 夜间整圈关闭
 
-    // 显示范围：0 全部 / 1 仅主屏 / 2 仅锁屏
-    NSInteger scope = [BMPrefs intKey:kBMScope default:0];
-    BOOL scopeOK = YES;
-    if (scope == 1) scopeOK = !_isLockScreen;
-    else if (scope == 2) scopeOK = _isLockScreen;
-
+    // 固定显示规则：主屏 / 锁屏常显追光流星；前台 App 隐藏；来消息瞬间任何界面都亮七彩渐变
+    BOOL baseShow = (_locked || !_inForegroundApp);
+    BOOL show = enabled && !nightOff && (_notifyActive || baseShow);
     BOOL lowFlash = [BMPrefs boolKey:kBMLowPowerFlash default:YES] && _lowPower;
-    UIWindow *win = [self topWindow];
 
-    // ---------- 主边框 ----------
-    BOOL show = enabled && scopeOK && !nightOff;
-    // 通知点亮期间豁免锁屏 / 息屏判断：来通知本来就是要亮给人看
-    if (!notifyActive && (_locked || _screenOff)) show = NO;
-    if (show) {
-        if (_inForegroundApp && [BMPrefs boolKey:BMFullscreenHide default:NO]) show = NO;
-        if (!notifyActive) {
-            NSInteger trigger = [BMPrefs intKey:kBMTrigger default:0];
-            if (trigger == 1) show = _charging;        // 仅充电
-            else if (trigger == 2) show = NO;          // 仅通知
-        }
+    if (!show) {
+        [self detachOverlay];
+        return;
     }
+    BMOverlayWindow *win = [self overlayWindowIfNeeded];
+    if (!win) return;
 
-    if (!show || !win) {
-        [self detachBorder];
-    } else {
-        [self ensureOverlayAttached];
-        _borderView.forceFlash = lowFlash;
+    [self ensureOverlayAttached];
+
+    if (_borderView) {
+        _borderView.forceFlash = lowFlash && !_notifyActive;   // 来消息渐变优先于低电量红闪
         _borderView.nightDimmed = nightDim;
-        _borderView.notifyActive = notifyActive;
-        _borderView.progressVisible = [BMPrefs boolKey:BMShowProgress default:YES] && _charging;
-        _borderView.progressLevel = _batteryLevel;
+        _borderView.notifyActive = _notifyActive;             // 11 七彩渐变 / 12 追光流星
+        _borderView.progressVisible = NO;
         if (_prefsDirty || [_borderView configChanged]) {
             [_borderView reloadConfig];
         }
-        [_borderView syncProgress];
         _borderView.hidden = NO;
     }
 
-    // ---------- 灵动岛环：独立开关，不看触发场景、不看全屏隐藏 ----------
     BOOL islandOn = [BMPrefs boolKey:BMIslandEnabled default:NO];
-    BOOL islandShow = enabled && islandOn && !nightOff;
-    [self syncIslandOverlay:islandShow win:win];
-    if (islandShow && _islandView) {
-        _islandView.forceFlash = lowFlash;
+    [self syncIslandOverlay:islandOn win:win];
+    if (islandOn && _islandView) {
+        _islandView.forceFlash = lowFlash && !_notifyActive;
         _islandView.nightDimmed = nightDim;
-        _islandView.notifyActive = notifyActive;
+        _islandView.notifyActive = _notifyActive;
         if (_prefsDirty || [_islandView configChanged]) {
             [_islandView reloadConfig];
         }
@@ -1791,11 +1822,56 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 @end
 
+#pragma mark - 精确命中 hooks
+
+/// 任意通知入库总口：锁屏通知、桌面通知、App 内横幅全部经过这里
+%hook BBServer
+- (void)_addBulletin:(id)bulletin {
+    %orig;
+    @try {
+        [[BMManager shared] onNotificationReceived];
+    } @catch (id e) {}
+}
+%end
+
+/// 锁屏 / 解锁状态变化
+%hook SBLockScreenManager
+- (void)_reallySetUILocked:(BOOL)locked {
+    %orig;
+    @try {
+        [[BMManager shared] onLockStateChanged:@(locked)];
+    } @catch (id e) {}
+}
+%end
+
+/// 回到主屏
+%hook SBHomeScreenViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    @try {
+        [[BMManager shared] onHomeAppeared];
+    } @catch (id e) {}
+}
+%end
+
+/// App 前台 / 后台切换
+%hook SBDeviceApplicationSceneHandle
+- (void)_didUpdateClientSettingsWithDiff:(id)diff transitionContext:(id)context {
+    %orig;
+    @try {
+        if (![self respondsToSelector:BMSel("isEffectivelyForeground")]) return;
+        BOOL fg = [self isEffectivelyForeground];
+        NSArray *info = @[ @(fg), (id)self ];
+        [[BMManager shared] onSceneForegroundUpdate:info];
+    } @catch (id e) {}
+}
+%end
+
 #pragma mark - 入口
 
 %ctor {
     @autoreleasepool {
-        // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
+        // 只注册事件观察者与一次性启动探针，所有视图 / 私有对象延迟到 SB 就绪后触碰
         [[BMManager shared] start];
         %init;
     }

@@ -1,0 +1,122 @@
+name: Build BorderMarquee
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'bordermarquee/**'
+      - '.github/workflows/build-bordermarquee.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-bordermarquee-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: bordermarquee
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          sw_vers
+
+      - name: 安装打包依赖
+        run: brew install ldid dpkg make
+
+      - name: 安装 roothide/theos
+        run: |
+          git clone --recursive https://github.com/roothide/theos.git "$HOME/theos" --depth 1
+          find "$HOME/theos/bin" -name "*.pl" -exec sed -i '' '1s|#!/usr/bin/perl|#!/usr/bin/env perl|' {} \;
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: 链接 Xcode 自带 iOS SDK
+        run: |
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS16.0.sdk"
+
+      - name: 编译 roothide 包并重签
+        run: |
+          set -e
+          mkdir -p out
+          for SCHEME in roothide; do
+            echo "===================== build $SCHEME"
+            rm -rf packages
+            make clean > /dev/null
+            make package ARCHS="arm64 arm64e" THEOS_PACKAGE_SCHEME=$SCHEME THEOS_PACKAGE_DEBUG=0 FINALPACKAGE=1
+            DEB=$(ls -1t packages/*.deb | head -1)
+            echo "产物：$DEB"
+
+            rm -rf /tmp/fix && mkdir -p /tmp/fix/root/DEBIAN
+            dpkg-deb -x "$DEB" /tmp/fix/root
+            dpkg-deb -e "$DEB" /tmp/fix/root/DEBIAN
+
+            PKG=$(awk '/^Package:/{print $2}' /tmp/fix/root/DEBIAN/control)
+            VER=$(awk '/^Version:/{print $2}' /tmp/fix/root/DEBIAN/control)
+
+            # 1) 注入 dylib：空签（对齐设备上可正常注入的参照）
+            find /tmp/fix/root -name '*.dylib' | while read -r f; do
+              echo "== resign dylib: $f"; ldid -s "$f"
+            done
+
+            # 2) 偏好 bundle 控制器：带 entitlements 签
+            ENT=BorderMarquee/BorderMarquee.entitlements
+            find /tmp/fix/root -path '*PreferenceBundles*' -type f | while read -r f; do
+              case "$f" in *.plist|*.png|*.lproj/*) continue ;; esac
+              echo "== resign prefs bin: $f"; ldid -S"$ENT" "$f"
+            done
+
+            # 3) 注入过滤 plist 转二进制
+            find /tmp/fix/root -path '*DynamicLibraries*' -name '*.plist' | while read -r f; do
+              echo "== bplist: $f"; plutil -convert binary1 "$f"
+            done
+
+            # 4) 清隐藏文件
+            find /tmp/fix/root -name '.DS_Store' -delete
+
+            # 5) 重打包（文件名带 scheme）
+            dpkg-deb --root-owner-group -b /tmp/fix/root "out/${PKG}_${VER}_${SCHEME}.deb"
+          done
+          ls -l out
+
+      - name: 校验架构与安装内容
+        run: |
+          set -e
+          for DEB in out/*.deb; do
+            echo "########## $DEB"
+            dpkg-deb -I "$DEB" | sed -n '/Package/,/Description/p'
+            rm -rf /tmp/check && mkdir -p /tmp/check
+            dpkg-deb -x "$DEB" /tmp/check
+            for f in $(find /tmp/check -name '*.dylib') $(find /tmp/check -path '*PreferenceBundles*' -type f ! -name '*.plist' ! -name '*.png'); do
+              echo "===== $f"
+              lipo -info "$f" || true
+              otool -l "$f" | grep -c LC_CODE_SIGNATURE || true
+            done
+            # 旧轮询/扫描实现必须已清除，设置页旧键也不应残留
+            if strings $(find /tmp/check -name 'BorderMarquee.dylib' -print -quit) | grep -q 'banner window:'; then
+              echo "ERROR: 仍残留旧轮询/横幅扫描实现"; exit 1
+            fi
+            if strings $(find /tmp/check -name 'Root.plist' -print -quit) | grep -q 'BMTrigger'; then
+              echo "ERROR: 设置页仍残留 BMTrigger 旧项"; exit 1
+            fi
+          done
+
+      - name: 上传 deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: bordermarquee-roothide-deb
+          path: bordermarquee/out/*.deb
+          retention-days: 7
