@@ -1396,6 +1396,12 @@ static void BMTestNotifyCallback(CFNotificationCenterRef center, void *observer,
     [mgr performSelectorOnMainThread:BMSel("onTestNotify") withObject:nil waitUntilDone:NO];
 }
 
+static void BMPrefsNotifyCallback(CFNotificationCenterRef center, void *observer, CFStringRef name,
+                                  const void *object, CFDictionaryRef userInfo) {
+    BMManager *mgr = (__bridge BMManager *)observer;
+    [mgr performSelectorOnMainThread:BMSel("onPrefsChangedOnMain") withObject:nil waitUntilDone:NO];
+}
+
 @implementation BMManager
 
 + (instancetype)shared {
@@ -1431,6 +1437,13 @@ static void BMTestNotifyCallback(CFNotificationCenterRef center, void *observer,
                                     (__bridge const void *)self,
                                     BMTestNotifyCallback,
                                     (__bridge CFStringRef)BMStr("com.jiboteng.bordermarquee.test"),
+                                    NULL,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
+    // 设置页修改任意项后发出的跨进程事件：即时刷新，不靠 NSUserDefaults 本地通知
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                    (__bridge const void *)self,
+                                    BMPrefsNotifyCallback,
+                                    (__bridge CFStringRef)BMStr("com.jiboteng.bordermarquee.prefs"),
                                     NULL,
                                     CFNotificationSuspensionBehaviorDeliverImmediately);
 

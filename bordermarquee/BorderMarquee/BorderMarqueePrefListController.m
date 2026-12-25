@@ -66,6 +66,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
 static NSString *const kBMCURRENTVersion = @"0.4.36";
 static BOOL bmChangelogPresented = NO;
+static BOOL BMPostPrefsChanged(void);
 
 @implementation BorderMarqueePrefListController
 
@@ -188,6 +189,7 @@ static BOOL bmChangelogPresented = NO;
 }
 
 - (void)onPrefsChanged:(NSNotification *)note {
+    BMPostPrefsChanged();
     [self performSelectorOnMainThread:@selector(refreshAndPreview) withObject:nil waitUntilDone:NO];
 }
 
@@ -578,18 +580,27 @@ static BOOL bmChangelogPresented = NO;
 }
 
 /// 发一条测试通知给 SpringBoard 侧，用它验证通知灯效（不依赖真实的微信 / 短信通知）
-static BOOL BMPostTestNotify(void) {
+/// 发 Darwin 通知给 SpringBoard 侧（跨进程事件，非轮询）
+static BOOL BMPostDarwin(const char *name) {
     const char *paths[] = {"/usr/lib/libnotify.dylib", "/usr/lib/libnotify.so", "/usr/lib/libSystem.B.dylib"};
     for (int i = 0; i < 3; i++) {
         void *h = dlopen(paths[i], RTLD_LAZY);
         if (!h) continue;
         int (*post)(const char *) = (int (*)(const char *))dlsym(h, "notify_post");
         if (post) {
-            post("com.jiboteng.bordermarquee.test");
+            post(name);
             return YES;
         }
     }
     return NO;
+}
+
+static BOOL BMPostPrefsChanged(void) {
+    return BMPostDarwin("com.jiboteng.bordermarquee.prefs");
+}
+
+static BOOL BMPostTestNotify(void) {
+    return BMPostDarwin("com.jiboteng.bordermarquee.test");
 }
 
 - (void)testNotify {
