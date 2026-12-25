@@ -1,0 +1,9 @@
+Package: com.jiboteng.wechatliquidtheme
+Name: 微信液态主题
+Version: 0.1.2
+Architecture: iphoneos-arm
+Description: 为微信打造 iOS 27 风格液态玻璃主题：导航栏、底部标签栏、弹窗、操作表、长按菜单与聊天页玻璃化。
+Maintainer: 季伯腾
+Author: 季伯腾
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), firmware (>= 15.0), firmware (<< 17.3.2), preferenceloader

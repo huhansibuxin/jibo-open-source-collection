@@ -1,0 +1,10 @@
+Package: com.xiaohuoche1.wxliquidglass
+Name: 微信液态玻璃
+Version: 0.1.0
+Maintainer: xiaohuoche1
+Author: xiaohuoche1
+Section: Tweaks
+Depends: firmware (>= 27.0)
+Description: iOS 27 Liquid Glass appearance enhancement for WeChat 8.0.81.
+ Chat navigation, standard bottom tabs, and profile cells receive a native glass treatment.
+ This is an experimental visual tweak; exact WeChat view-controller matching requires device testing.

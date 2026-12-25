@@ -1,0 +1,61 @@
+PASS  版本串 0.1.0
+PASS  偏好域 local.jibo.trail
+PASS  通知名 local.jibo.trail/changed
+PASS  Makefile 主 dylib 只出 arm64
+PASS  Makefile 设置页双切片 arm64+arm64e
+PASS  Makefile 不按 scheme 切 arm64e 主 dylib
+PASS  hook UIApplication sendEvent:
+PASS  用 method_setImplementation 替换
+PASS  SB 侧无 UIView block 动画
+PASS  SB 侧无 ObjC block 起始 ^{
+PASS  延迟移除走 dispatch_after_f
+PASS  selector 走 sel_registerName
+PASS  CFString 由 C 字符串创建
+PASS  CFString 创建后释放
+PASS  配置含字段 enabled
+PASS  配置含字段 recordOnly
+PASS  配置含字段 trackEffect
+PASS  配置含字段 fillHex
+PASS  配置含字段 strokeHex
+PASS  配置含字段 opacity
+PASS  配置含字段 fillSize
+PASS  配置含字段 strokeWidth
+PASS  配置含字段 cornerRadius
+PASS  配置含字段 animDuration
+PASS  配置含字段 liftScale
+PASS  圆角半径有 finite/负值兜底
+PASS  圆角 clamp 到短边一半
+PASS  运行时注册类
+PASS  实现了 -bundle
+PASS  写回真实 _specifiers ivar
+PASS  ivar 缺失时回退关联对象
+PASS  不用 performSelector 转发
+PASS  不 import Preferences 私有头
+PASS  readPreferenceValue: 编码为 @@:@  | @@:@
+PASS  setPreferenceValue:specifier: 编码为 v@:@@@  | v@:@@@
+PASS  含开关 enabled
+PASS  含开关 recordOnly
+PASS  含开关 trackEffect
+PASS  含滑块 opacity
+PASS  含滑块 fillSize
+PASS  含滑块 strokeWidth
+PASS  含滑块 cornerRadius
+PASS  含滑块 animDuration
+PASS  含滑块 liftScale
+PASS  含按钮动作 pickFillColor
+PASS  含按钮动作 pickStrokeColor
+PASS  含按钮动作 resetSettings
+PASS  含按钮动作 about
+PASS  所有开关/滑块绑定 get/set
+PASS  defaults 域统一
+PASS  NSPrincipalClass 一致  | JBTTrailPrefsController
+PASS  CFBundleExecutable 一致
+PASS  PreferenceLoader bundle 名一致  | JiboTrailPrefs
+PASS  PreferenceLoader detail 类一致  | JBTTrailPrefsController
+PASS  PreferenceLoader isController 为真
+PASS  图标 JiboTrailIcon.png 尺寸 29
+PASS  图标 JiboTrailIcon@2x.png 尺寸 58
+PASS  图标 JiboTrailIcon@3x.png 尺寸 87
+
+58 checks, 0 failed
+ALL CONTRACT CHECKS PASSED

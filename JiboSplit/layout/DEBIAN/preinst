@@ -1,0 +1,9 @@
+#!/bin/sh
+# 季伯分屏 preinst（0.7.25）
+# 这里什么都不删：dpkg 解包本身就会覆盖同名文件。
+# 0.7.23 的教训：preinst 先删旧 dylib，一旦随后 unpack 失败（目录不存在等），
+# 桌面上就一个 dylib 都不剩，表现成「装完短柄直接消失」。
+LOG=/var/mobile/Media/JiboSplit-install.txt
+echo "===== preinst 季伯分屏 0.7.25 $(date) 不做任何删除 =====" > "$LOG" 2>/dev/null
+chmod 644 "$LOG" 2>/dev/null
+exit 0

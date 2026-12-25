@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>title</key>
+    <string>季伯 sileo 翻译</string>
+    <key>items</key>
+    <array>
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>footerText</key>
+            <string>关闭后将移除 Sileo 中的“译”按钮并取消当前翻译，不会清除已保存的隐私同意。更改后请完全退出并重新打开 Sileo，以确保生效。</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSSwitchCell</string>
+            <key>label</key>
+            <string>启用翻译</string>
+            <key>id</key>
+            <string>translationEnabled</string>
+            <key>key</key>
+            <string>Enabled</string>
+            <key>default</key>
+            <true/>
+            <key>get</key>
+            <string>getEnabled:</string>
+            <key>set</key>
+            <string>setEnabled:specifier:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>免费翻译服务（按顺序回退）</string>
+            <key>footerText</key>
+            <string>固定顺序：必应翻译 → MyMemory。两个都不需要账号、不需要密钥、不需要付费，装好就能用。某个服务失败时才尝试下一个；免费接口按 IP 限流，翻长文若偶尔失败，点“重试”即可。</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSSwitchCell</string>
+            <key>label</key>
+            <string>必应翻译（免密钥，国内可直连）</string>
+            <key>id</key>
+            <string>providerBing</string>
+            <key>key</key>
+            <string>ProviderBing</string>
+            <key>default</key>
+            <true/>
+            <key>get</key>
+            <string>getBing:</string>
+            <key>set</key>
+            <string>setBing:specifier:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSSwitchCell</string>
+            <key>label</key>
+            <string>MyMemory（免密钥，按 IP 限额）</string>
+            <key>id</key>
+            <string>providerMyMemory</string>
+            <key>key</key>
+            <string>ProviderMyMemory</string>
+            <key>default</key>
+            <true/>
+            <key>get</key>
+            <string>getMyMemory:</string>
+            <key>set</key>
+            <string>setMyMemory:specifier:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSStaticTextCell</string>
+            <key>label</key>
+            <string>版本</string>
+            <key>default</key>
+            <string>0.1.0-beta7</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>隐私说明</string>
+            <key>footerText</key>
+            <string>仅当你在 Sileo 内同意并发起翻译时，正文才会发送至实际被尝试的免费接口：必应翻译公共接口，或 MyMemory 公共接口；你的 IP 地址也会随之暴露给该接口。本插件不收集、不上传任何账号、设备标识或使用记录，也没有任何密钥或付费配置。服务方可能保存或复用提交文本，请勿发送敏感内容。关闭服务开关不会撤回已给出的联网同意；长按 Sileo 内“译”按钮可撤回，下一次会重新询问。本设置页不联网，不读取账号、购买凭据，也不处理付款。</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>阅读方式</string>
+            <key>footerText</key>
+            <string>译文显示在原生正文阅读面板中，仅翻译可提取的文字，不保留原页面排版，也不翻译图片；不会改动购买或安装按钮。</string>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -1,0 +1,6 @@
+#!/bin/sh
+rm -rf /var/mobile/Library/JiboSplit 2>/dev/null
+rm -f /var/jb/Library/MobileSubstrate/DynamicLibraries/JiboSplitCore.dylib 2>/dev/null
+rm -f /var/jb/Library/MobileSubstrate/DynamicLibraries/JiboSplitCore.plist 2>/dev/null
+rm -f /var/jb/Library/PreferenceLoader/Preferences/jibosplit-settings.plist 2>/dev/null
+exit 0

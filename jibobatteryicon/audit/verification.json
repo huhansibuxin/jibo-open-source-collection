@@ -1,0 +1,26 @@
+{
+  "result": "STATIC_PASS",
+  "checks": 914,
+  "architectures_checked": 8,
+  "code_pages_checked": 164,
+  "runtime_tested": false,
+  "independent": false,
+  "packages": [
+    {
+      "name": "季伯电池图标_0.1.4_roothde隐根测试版.deb",
+      "bytes": 181294,
+      "sha256": "fba5da8dc283974a2e339218274578617556119b6899a203d3dd0c78e0a37441",
+      "scheme": "roothide"
+    },
+    {
+      "name": "季伯电池图标_0.1.4_rootless无根测试版.deb",
+      "bytes": 181344,
+      "sha256": "1ad87c1bef1db2e8130d86488ff8dbda2577a9e6bd04471e575af9bc780d05e6",
+      "scheme": "rootless"
+    }
+  ],
+  "geometry_tests": {
+    "normal": "1000164 assertions / 100000 cases + 12 color + 12 full-charge + 43 popup geometry assertions",
+    "ubsan_trap": "1000164 assertions / 100000 cases + 12 color + 12 full-charge + 43 popup geometry assertions"
+  }
+}

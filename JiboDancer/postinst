@@ -1,0 +1,24 @@
+#!/bin/sh
+# JiboDancer postinst：修正权限、刷新 UI 缓存、重启 SpringBoard
+set -e
+
+PREFIX="${THEOS_PACKAGE_INSTALL_PREFIX}"
+[ -n "$PREFIX" ] || { [ -d /var/jb ] && PREFIX=/var/jb || PREFIX=""; }
+
+chmod 0755 "${PREFIX}/Library/MobileSubstrate/DynamicLibraries/JiboDancer.dylib" 2>/dev/null || true
+chmod 0755 "${PREFIX}/Library/PreferenceBundles/JiboDancerSettings.bundle/JiboDancerSettings" 2>/dev/null || true
+chmod 0644 "${PREFIX}/Library/MobileSubstrate/DynamicLibraries/JiboDancer.plist" 2>/dev/null || true
+chmod 0644 "${PREFIX}/Library/PreferenceLoader/Preferences/JiboDancerSettings.plist" 2>/dev/null || true
+
+if [ -x "${PREFIX}/usr/bin/uicache" ]; then
+    "${PREFIX}/usr/bin/uicache" -p com.zaka.jibodancer.settings >/dev/null 2>&1 || true
+elif [ -x /usr/bin/uicache ]; then
+    /usr/bin/uicache -p com.zaka.jibodancer.settings >/dev/null 2>&1 || true
+fi
+
+if command -v launchctl >/dev/null 2>&1; then
+    launchctl kickstart -k system/com.apple.SpringBoard >/dev/null 2>&1 || true
+fi
+
+echo "JiboDancer installed. Swing by 设置 → 季伯桌面舞者 to tune it."
+exit 0

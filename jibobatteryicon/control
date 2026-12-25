@@ -1,0 +1,17 @@
+Package: local.jibo.batteryicon
+Name: 季伯状态栏
+Version: 1.0.44
+Architecture: iphoneos-arm64
+Maintainer: 季伯腾
+Author: 季伯腾
+Section: Tweaks
+Depends: firmware (>= 15.0), firmware (<< 17.4), mobilesubstrate, preferenceloader
+Description: 季伯状态栏 · 电池 / 信号 / WiFi / 蜂窝 状态栏美化
+ 分组主页点卡片进入对应设置：电池图标（35 款形状、9 色填充、描边 / 数字 / 大小 / 位置 / 转圈 / 充电动画）；
+ 信号图标（35 款主题：25 款矢量 + 10 款奇葩双卡位图（彩色 / 黑色），按真机实际卡数自动适配主卡 / 副卡，信号大小 0.50–1.30 缩放，兼容 iOS17 ST 状态栏）；
+ 蜂窝图标（25 款网络制式徽章，5G / 4G / LTE 随当前网络自动切换，蜂窝大小 0.50–1.30 缩放，兼容 iOS17 ST 新状态栏）；
+ WiFi 图标（25 款主题，5 套 × 5 款，随真实 WiFi 信号强度 0–3 格从内向外点亮，WiFi 大小 0.50–1.30 缩放，兼容 iOS17 ST 新状态栏）。
+ .
+ ⚠️ 注意：① 本版已改为标准 PreferenceBundle，可被「插件归类」类工具正常识别、分组与排序；若个别旧版归类工具仍导致设置项异常，可临时关闭该归类工具后重新进入设置；② 电池阴影效果需在系统「设置 → 电池」中关闭「电池百分比」显示。
+ .
+ 适配 iOS 15.0–17.3.1，rootless 无根 / roothide 隐根双引擎；只改状态栏外观，不改真实电量、信号强度与 Wi-Fi。

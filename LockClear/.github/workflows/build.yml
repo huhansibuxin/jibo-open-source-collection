@@ -1,0 +1,110 @@
+name: LockClear dual iOS 15+ beta2
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['dist/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    # runner 说明（2026-12-16 实测）：macos-latest 的 arm64 池容量紧张，排队久；
+    # macos-15-intel 上 Homebrew 自 2026-09 起不再提供 x86_64 bottle，ldid/dpkg 会退回
+    # gnu.org 源码编译并卡死（本次 run 49682401972 卡在 Packaging tools 21 分钟）。
+    # 统一用 macos-15（Apple Silicon arm64）：bottle 齐全、ldid/dpkg 秒装，
+    # Xcode 原生交叉编译的 arm64 / arm64e(PAC) 产物正确。
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Policy and resource tests
+        run: |
+          set -euo pipefail
+          umask 022
+          mkdir -p dist
+          python3 tests/test_core.py | tee dist/core-tests.log
+          python3 tests/test_resources.py | tee dist/resource-tests.json
+      - name: Packaging tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_ANALYTICS: 1
+        run: |
+          set -euo pipefail
+          for prefix in /opt/homebrew /usr/local; do
+            if [ -d "$prefix/var/homebrew/locks" ]; then rm -rf "$prefix/var/homebrew/locks"; fi
+          done
+          if command -v ldid >/dev/null 2>&1 && command -v dpkg-deb >/dev/null 2>&1; then
+            echo "ldid/dpkg-deb already present, skip brew install"
+          else
+            ok=0
+            for attempt in 1 2 3; do
+              echo "== brew install --force-bottle ldid dpkg (attempt $attempt) =="
+              if brew install --force-bottle ldid dpkg; then ok=1; break; fi
+              echo "attempt $attempt failed, retry after 10s"
+              sleep 10
+            done
+            [ "$ok" = "1" ] || { echo "brew install failed after 3 attempts"; exit 1; }
+          fi
+          ldid 2>&1 | head -2 || true
+          dpkg-deb --version | head -1 || true
+      - name: Pinned RootHide Theos and Apple Xcode
+        run: |
+          set -euo pipefail
+          umask 022
+          export THEOS="$HOME/theos"
+          git init -q "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
+          git -C "$THEOS" fetch --depth=1 origin 2a9e8847f54822c242f7efed039b632a9f92152c
+          git -C "$THEOS" checkout --detach FETCH_HEAD
+          test "$(git -C "$THEOS" rev-parse 'HEAD^{tree}')" = f04c0b38acbe20d2cf6756263cee05231f31f0e9
+          git -C "$THEOS" submodule update --init --recursive --depth 1
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER"; git -C "$THEOS" rev-parse HEAD; } | tee dist/toolchain.txt
+          git -C "$THEOS" submodule status --recursive > dist/theos-submodules.txt
+      - name: User requested dual builds and final verification
+        run: |
+          set -euo pipefail
+          umask 022
+          # macOS runner 的 theos/dm.pl 以 runner 用户(501)身份打包，tar 条目 uid/gid 非 0，
+          # 真机安装后所有者不对。这里用 dpkg-deb --root-owner-group 重打包为 root:root。
+          repack_root() {
+            src="$1"; out="$2"; tmpd=$(mktemp -d)
+            dpkg-deb -R "$src" "$tmpd"
+            dpkg-deb --root-owner-group -Zgzip -b "$tmpd" "$out"
+            rm -rf "$tmpd"
+          }
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 2>&1 | tee dist/rootless-build.log
+          test "$(find packages -name '*.deb' -type f | wc -l | tr -d ' ')" = 1
+          repack_root "$(find packages -name '*.deb' -type f | head -1)" dist/LockClear_1.1.0-beta2_rootless.deb
+          python3 tests/verify_deb.py dist/LockClear_1.1.0-beta2_rootless.deb rootless 2>&1 | tee dist/rootless-verification.log
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 2>&1 | tee dist/roothide-build.log
+          test "$(find packages -name '*.deb' -type f | wc -l | tr -d ' ')" = 1
+          repack_root "$(find packages -name '*.deb' -type f | head -1)" dist/LockClear_1.1.0-beta2_roothide.deb
+          python3 tests/verify_deb.py dist/LockClear_1.1.0-beta2_roothide.deb roothide 2>&1 | tee dist/roothide-verification.log
+          git archive --format=zip HEAD > dist/LockClear_1.1.0-beta2_source.zip
+          cp README.md dist/
+          git rev-parse HEAD > dist/SOURCE_COMMIT
+          echo "CI PASS. No device installation, SpringBoard loading or notification clearing was tested." > dist/STATUS.txt
+          (cd dist && shasum -a 256 LockClear_*.deb LockClear_*source.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LockClear-beta2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Private artifact transfer branch
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash ci/publish-artifacts.sh

@@ -1,0 +1,7 @@
+dist/
+packages/
+.theos/
+*.deb
+*.zip
+.DS_Store
+layout/tools/__pycache__/

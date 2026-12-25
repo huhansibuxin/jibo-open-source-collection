@@ -1,0 +1,15 @@
+{
+  "success": true,
+  "verified_existing_local_copy": true,
+  "sha256": "e2953bc28ec247782d2215cfe6a2215b22f18346fbc9b36a524b377d2a74ccb4",
+  "bytes": 10392244,
+  "certificate_sha256": "9dee4ae6e83e646e7ef28eb03a80bb15c867d4825daeff6facfb839e1fcce7bc",
+  "signature_v1": true,
+  "signature_v2": true,
+  "zipalign": true,
+  "no_network_permission": true,
+  "min_sdk": 23,
+  "build_tools": "37.0.0",
+  "workflow_run_id": "48956164391",
+  "no_runtime_test": true
+}

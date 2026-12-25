@@ -1,0 +1,14 @@
+Package: com.jibo.monitor
+Name: 季伯监控
+Version: 1.0.3
+Description: 逐应用 / 逐插件查看发热、内存、存储、耗电、流量与运行状态
+ 概览页给出整机内存、存储、热度、电池与实时负载；
+ 应用页按真实图标列出每个进程的 CPU、内存、流量、存储、发热与耗电指数，
+ 可切换排序维度；插件页列出全部已安装插件及其体积、版本与图标；
+ 系统页给出内存明细、磁盘、电池健康与热压力等级，并支持一键扫描、
+ 异常检测、结束进程与进程保护。
+Maintainer: 季伯
+Author: 季伯
+Section: Applications
+Architecture: iphoneos-arm64
+Depends: firmware (>= 15.0)

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Filter</key>
+	<dict>
+		<!-- com.apple.UIKit 是"所有链接 UIKit 的进程"的通用匹配，
+		     覆盖全部第三方 App 与 SpringBoard；SpringBoard 是否真正生效
+		     由设置里的独立开关在运行时决定。 -->
+		<key>Bundles</key>
+		<array>
+			<string>com.apple.UIKit</string>
+			<string>com.apple.springboard</string>
+		</array>
+	</dict>
+</dict>
+</plist>

@@ -1,0 +1,9 @@
+build/
+.theos/
+packages/
+dist/
+*.o
+*.dylib
+*.deb
+Tests/out/
+__pycache__/

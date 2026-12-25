@@ -1,0 +1,9 @@
+Package: com.jiboteng.jibosplit
+Name: 季伯分屏
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: 边缘短柄呼出分屏面板，支持上下分屏 / 悬浮小窗 / 全屏打开三种模式
+Maintainer: 季伯腾
+Author: 季伯腾
+Section: Tweaks
+Depends: mobilesubstrate

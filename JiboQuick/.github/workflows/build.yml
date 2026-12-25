@@ -1,0 +1,157 @@
+name: JiboQuick dual build
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jiboquick-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Metadata, then portable regressions
+        run: |
+          set -euo pipefail
+          umask 022
+          mkdir -p dist
+          # 顺序不能反：偏好契约测试要读 layout/ 下的 Root.plist。
+          # 先跑测试再生成元数据只会得到一行 SKIP —— 那等于这项测试没跑。
+          python3 generate_metadata.py | tee dist/metadata.log
+          sh Tests/run.sh | tee dist/portable-tests.log
+          # 长截图算法层离线回归（合成页面 + 真值比对，162 项）：
+          # 位移估计、周期歧义裁决、静止判定、画布、PNG 编码都在这里锁住
+          sh Tests/run_ls_offline.sh | tee dist/longshot-offline.log
+
+      - name: Tools (ldid only, no brew)
+        run: |
+          set -euo pipefail
+          # macos-15-intel 在 Homebrew 属 Tier 3：ldid / dpkg 都没有 bottle，
+          # brew 只能源码编，dpkg 一棵依赖树要 16 分钟，把 30 分钟预算吃光。
+          # 现在 deb 的读写全部由 Tests/deb_io.py 纯 python 完成，只要一份 ldid。
+          mkdir -p "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/tools:$PATH"
+          curl -fL --retry 3 --connect-timeout 20 --max-time 120 \
+            -o "$RUNNER_TEMP/tools/ldid" \
+            https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64
+          chmod +x "$RUNNER_TEMP/tools/ldid"
+          { command -v ldid; python3 --version; } | tee dist/packaging-tools.log
+
+      - name: Pinned RootHide Theos and Apple SDK
+        run: |
+          set -euo pipefail
+          export THEOS="$GITHUB_WORKSPACE/theos-roothide"
+          rm -rf "$THEOS"
+          git init -q "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
+          git -C "$THEOS" fetch --depth=1 origin d4826f4e54127cfe1de88103b69b92107591c05b
+          git -C "$THEOS" checkout --detach FETCH_HEAD
+          git -C "$THEOS" submodule update --init --recursive --depth 1
+          # 不用 Xcode 自带 SDK：Theos 只认它自己 sdks/ 下的目录名，
+          # 用兄弟工程验证过的 iPhoneOS16.5.sdk。
+          mkdir -p "$THEOS/sdks"
+          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+            curl -fL --retry 3 -o /tmp/iPhoneOS16.5.sdk.tar.xz \
+              https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz
+            tar -xJf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS/sdks"
+          fi
+          test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          { sw_vers; xcodebuild -version; xcrun clang --version; ls "$THEOS/sdks";
+            git -C "$THEOS" rev-parse HEAD; } | tee dist/toolchain.txt
+
+      - name: Rootless build
+        run: |
+          set -o pipefail
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 \
+            > dist/rootless-build.log 2>&1
+          rc=$?
+          tail -60 dist/rootless-build.log
+          if [ $rc -ne 0 ]; then
+            grep -n -E "error:|Error |No such file|not found" dist/rootless-build.log \
+              > dist/rootless-errors.txt || true
+            cat dist/rootless-errors.txt
+            exit $rc
+          fi
+          python3 Tests/repack_deb.py rootless 2>&1 | tee dist/rootless-sealing.log
+
+      - name: Roothide build
+        run: |
+          set -o pipefail
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 \
+            > dist/roothide-build.log 2>&1
+          rc=$?
+          tail -60 dist/roothide-build.log
+          if [ $rc -ne 0 ]; then
+            grep -n -E "error:|Error |No such file|not found" dist/roothide-build.log \
+              > dist/roothide-errors.txt || true
+            cat dist/roothide-errors.txt
+            exit $rc
+          fi
+          python3 Tests/repack_deb.py roothide 2>&1 | tee dist/roothide-sealing.log
+
+      - name: Verify both packages
+        run: |
+          set -euo pipefail
+          # 版本号来自 control，别在脚本里再写一遍
+          ROOTLESS=$(ls dist/JiboQuick_*_rootless.deb)
+          ROOTHIDE=$(ls dist/JiboQuick_*_roothide.deb)
+          python3 Tests/verify_deb.py "$ROOTLESS" rootless \
+            2>&1 | tee dist/rootless-verification.log
+          python3 Tests/verify_deb.py "$ROOTHIDE" roothide \
+            2>&1 | tee dist/roothide-verification.log
+
+      - name: Source and honest status
+        run: |
+          set -euo pipefail
+          VERSION="$(awk '/^Version:/{print $2; exit}' control)"
+          git archive --format=zip HEAD > "dist/JiboQuick_${VERSION}_source.zip"
+          cp README.md dist/ 2>/dev/null || true
+          git rev-parse HEAD > dist/SOURCE_COMMIT
+          printf '%s\n' \
+            'CI package checks passed. EXPERIMENTAL.' \
+            'No installation, ring interaction, edge-gesture coexistence, clipboard' \
+            'capture, or paste-prompt behaviour tested on a device.' \
+            'iOS 15.0-17.3.1 is a target, NOT validated compatibility.' \
+            > dist/STATUS.txt
+          (cd dist && shasum -a 256 JiboQuick_*.deb JiboQuick_*source.zip > SHA256SUMS 2>/dev/null || true)
+
+      - name: Publish logs to a branch
+        if: always()
+        run: |
+          set +e
+          git config user.name ci
+          git config user.email ci@local
+          BR="logs-${GITHUB_RUN_ID}"
+          git checkout -B "$BR"
+          git add -f dist
+          git commit -m "logs ${GITHUB_RUN_ID}"
+          git push -f origin "$BR"
+          echo "pushed $BR"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: JiboQuick-experimental-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: warn

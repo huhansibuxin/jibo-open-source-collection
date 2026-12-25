@@ -1,0 +1,9 @@
+#import <Preferences/PSListController.h>
+#import <Preferences/PSSpecifier.h>
+#import "JBDCommon.h"
+@interface JBDSettingsController:PSListController @end
+@implementation JBDSettingsController
+- (NSArray*)specifiers{if(!_specifiers){NSMutableArray*a=[NSMutableArray array];PSSpecifier*(^group)(NSString*)=^PSSpecifier*(NSString*n){return [PSSpecifier preferenceSpecifierNamed:n target:nil set:nil get:nil detail:nil cell:PSGroupCell edit:nil];};PSSpecifier*(^toggle)(NSString*,NSString*)=^PSSpecifier*(NSString*n,NSString*k){PSSpecifier*s=[PSSpecifier preferenceSpecifierNamed:n target:self set:@selector(setPref:specifier:) get:@selector(getPref:) detail:nil cell:PSSwitchCell edit:nil];[s setProperty:k forKey:@"key"];return s;};PSSpecifier*(^entry)(NSString*,NSString*)=^PSSpecifier*(NSString*n,NSString*k){PSSpecifier*s=[PSSpecifier preferenceSpecifierNamed:n target:self set:@selector(setPref:specifier:) get:@selector(getPref:) detail:nil cell:PSEditTextCell edit:nil];[s setProperty:k forKey:@"key"];return s;};[a addObject:group(@"季伯桌面舞者")];[a addObject:toggle(@"启用",JBDKeyEnabled)];[a addObject:toggle(@"自动乱蹦换位",JBDKeyWander)];[a addObject:toggle(@"轻点跳一下",JBDKeyTapJump)];[a addObject:group(@"舞风与节奏（0 律动 / 1 机器人 / 2 迪斯科 / 3 狂欢）")];[a addObject:entry(@"舞风",JBDKeyStyle)];[a addObject:entry(@"尺寸 60-360",JBDKeySize)];[a addObject:entry(@"节拍 BPM 40-220",JBDKeyTempo)];[a addObject:entry(@"不透明度 10-100",JBDKeyOpacity)];[a addObject:group(@"改完自动生效，无需注销")];_specifiers=a;}return _specifiers;}
+- (id)getPref:(PSSpecifier*)s{CFPropertyListRef v=CFPreferencesCopyAppValue((__bridge CFStringRef)[s propertyForKey:@"key"],(__bridge CFStringRef)JBD_DOMAIN);return v?CFBridgingRelease(v):@0;}
+- (void)setPref:(id)v specifier:(PSSpecifier*)s{JBDSetValue([s propertyForKey:@"key"],v);JBDPostPrefsChanged();}
+@end

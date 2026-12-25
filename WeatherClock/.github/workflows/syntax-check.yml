@@ -1,0 +1,56 @@
+name: 语法预检（诊断用）
+
+on:
+  workflow_dispatch:
+
+jobs:
+  syntax:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 还原
+        run: python3 tools/restore.py
+
+      - name: 生成二维码
+        run: |
+          brew install qrencode >/dev/null 2>&1 || true
+          qrencode -o WeatherClockTweak/Resources/SponsorQR.png -s 16 -m 4 -l M \
+            "wxp://f2f0WnVHiohsVTW9ZYRp63RtucPbTM4RA6mlmzZk3cMfgeM" || true
+
+      - name: 列出 .m 文件
+        working-directory: WeatherClockTweak
+        run: |
+          echo "pwd=$(pwd)"
+          find . -name '*.m' | sort
+          echo "--- 计数: $(find . -name '*.m' | wc -l)"
+
+      - name: 语法检查（错误直接上报 annotation）
+        shell: bash
+        working-directory: WeatherClockTweak
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK=$SDK"
+          FAIL=0
+          for f in $(find WeatherClock -name '*.m' | sort); do
+            OUT=$(xcrun clang -fsyntax-only -x objective-c \
+              -target arm64-apple-ios15.0 -isysroot "$SDK" \
+              -fobjc-arc -fmodules -fmodules-cache-path=/tmp/mcache \
+              -IWeatherClock -IWeatherClock/Headers \
+              -Wno-unused-parameter -Wno-deprecated-declarations \
+              "$f" 2>&1)
+            rc=$?
+            if [ $rc -ne 0 ]; then
+              FAIL=$((FAIL+1))
+              echo "========== $f (rc=$rc) =========="
+              echo "$OUT"
+              # 每行 error 都变成 annotation，便于在网页上直接看到
+              echo "$OUT" | grep -E "error:" | head -10 | while IFS= read -r line; do
+                echo "::error file=$f::$line"
+              done
+            else
+              echo "OK  $f"
+            fi
+          done
+          echo "失败文件数: $FAIL"
+          exit 0

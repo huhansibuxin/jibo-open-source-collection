@@ -1,0 +1,15 @@
+{
+  "base_file": "encrypted-results/48949426345.enc",
+  "base_encrypted_sha256": "d1f67558b00682e0d3f2f902e4364ec124637a8581190134d81c5a6def977860",
+  "base_apk": "DeepalUI_1.0.0_unsigned.apk",
+  "base_apk_sha256": "4f89d73db7b40507c8e199c83e6ac8df9397a9c7c93f45932e1763d85b79bbdc",
+  "final_sha256": "e2953bc28ec247782d2215cfe6a2215b22f18346fbc9b36a524b377d2a74ccb4",
+  "final_bytes": 10392244,
+  "delta_format": "xdelta3",
+  "delta_files": ["encrypted-results/delta-0.b64", "encrypted-results/delta-1.b64", "encrypted-results/delta-2.b64"],
+  "delta_encrypted_sha256": "1d6656c11d4a54b432c3188ba889e8cdd3fa91f1f66a6237708cfd059f537799",
+  "delta_encrypted_bytes": 8304,
+  "delta_sha256": "d0fd7b43ad70b8f711e588342a99a40ade83d43fe34f8f155f8f4bab93813a55",
+  "delta_bytes": 8266,
+  "note": "Reconstruct the existing locally signed APK byte-for-byte. Never rebuild or re-sign. All payloads are encrypted; no signing keys are used remotely."
+}

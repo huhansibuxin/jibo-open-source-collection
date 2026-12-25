@@ -1,0 +1,17 @@
+Package: com.jiboteng.jiyinviz
+Name: 季音 频谱
+Version: 3.0.0
+Architecture: iphoneos-arm
+Description: 抖音实时频谱可视化 · 3D 方块柱阵 · 透明背景 · 可拖拽/缩放/锁定
+ 超清渲染：GLES2 程序化几何 + 像素级解析抗锯齿，不依赖任何位图，
+ 任何分辨率、任何屏幕缩放倍率下边缘都是锐的。
+ 形态：等距方块柱阵随音乐实时跳动，基线下碎丝倒影，上方绿色光粒，
+ 背景完全透明，看起来像方块真的浮在抖音界面上。
+ 呼出：三指轻点屏幕任意处 或 点悬浮图标，开关频谱；隐藏状态下也能呼出。
+ 操作：拖动频谱摆位置，双指捏合调大小，轻点频谱或四指长按开设置面板。
+ 面板：显示开关 / 自动大小 / 位置复位 / 四种配色 / 灵敏度 / 大小 / 固定位置。
+ 目标系统：iOS 15.0–17.3.1 全系列机型，arm64 + arm64e。
+Author: 季伯腾
+Maintainer: 季伯腾
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 15.0)

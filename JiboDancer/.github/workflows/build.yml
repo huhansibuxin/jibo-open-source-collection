@@ -1,0 +1,111 @@
+name: JiboDancer dual package
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+permissions:
+  contents: write
+concurrency:
+  group: jibodancer-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 35
+    defaults: { run: { shell: bash } }
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sanity check sources and metadata
+        run: |
+          set -euo pipefail
+          test -f Makefile && test -f JiboDancer.plist && test -f postinst
+          for f in src/JBDEntry.m src/JBDConfig.m src/JBDChoreo.m src/JBDFigure.m src/JBDWindow.m src/JBDSettings.m src/JBDCommon.h src/JBDWindow.h src/JBDChoreo.h; do test -f "$f"; done
+          grep -q '^Package: com.zaka.jibodancer' control
+          grep -q '^Version: 1.0.0' control
+          test "$(wc -c < control)" -gt 100
+          echo "metadata OK"
+      - name: Install packaging tools
+        run: |
+          set -euo pipefail
+          if ! command -v ldid >/dev/null || ! command -v dpkg-deb >/dev/null; then brew install --force-bottle ldid dpkg; fi
+      - name: Pin Theos and Apple SDK
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          git init -q "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
+          git -C "$THEOS" fetch --depth=1 origin 8405d3154af9c452195823f3a486181af04819f2
+          git -C "$THEOS" checkout --detach FETCH_HEAD
+          git -C "$THEOS" submodule update --init --recursive --depth 1
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path); SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          mkdir -p "$THEOS/sdks"; ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER"; } | tee toolchain.txt
+      - name: Build requested rootless package
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 > rootless-build.log 2>&1 || { tail -100 rootless-build.log; exit 1; }
+          cp packages/*.deb dist/JiboDancer_1.0.0_rootless.deb
+      - name: Build requested roothide package
+        run: |
+          set -euo pipefail
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 > roothide-build.log 2>&1 || { tail -100 roothide-build.log; exit 1; }
+          cp packages/*.deb dist/JiboDancer_1.0.0_roothide.deb
+      - name: Verify both packages
+        run: |
+          set -euo pipefail
+          for scheme in rootless roothide; do
+            d="dist/JiboDancer_1.0.0_${scheme}.deb"
+            test -s "$d"
+            test "$(dpkg-deb -f "$d" Package)" = "com.zaka.jibodancer"
+            test "$(dpkg-deb -f "$d" Version)" = "1.0.0"
+            arch=$(dpkg-deb -f "$d" Architecture); echo "$scheme: $arch"
+            case "$arch" in iphoneos-arm64|iphoneos-arm64e) ;; *) echo "unexpected architecture: $arch"; exit 1;; esac
+            dpkg-deb -c "$d" > "$d.contents"
+            grep -q 'JiboDancer.dylib' "$d.contents"
+            grep -q 'JiboDancerSettings.bundle' "$d.contents"
+            grep -q 'JiboDancerSettings.plist' "$d.contents"
+            dpkg-deb -e "$d" "dist/ctrl-${scheme}"
+            test -f "dist/ctrl-${scheme}/postinst"
+            echo "$scheme package structure OK"
+          done
+      - name: Archive source and hashes
+        run: |
+          set -euo pipefail
+          cp rootless-build.log roothide-build.log toolchain.txt dist/
+          git archive --format=zip HEAD > dist/JiboDancer_source.zip
+          (cd dist && shasum -a 256 *.deb JiboDancer_source.zip > SHA256SUMS && cat SHA256SUMS)
+      - name: Publish diagnostics and delivery branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          mkdir -p /tmp/jbd
+          cp rootless-build.log roothide-build.log toolchain.txt /tmp/jbd/ 2>/dev/null || true
+          test -d dist && cp -R dist/. /tmp/jbd/ || true
+          cd /tmp/jbd
+          git init -q
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A
+          git commit -qm "JiboDancer CI run $GITHUB_RUN_ID" || exit 0
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:"refs/heads/ci-${GITHUB_RUN_ID}" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: JiboDancer-${{ github.run_id }}
+          path: |
+            dist/
+            rootless-build.log
+            roothide-build.log
+            toolchain.txt
+          retention-days: 30
+          if-no-files-found: warn

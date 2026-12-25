@@ -1,0 +1,302 @@
+name: Build Theos Dual
+
+# 双引擎打包：无根 / 隐根
+#   rootless -> /var/jb 前缀，Architecture: iphoneos-arm64
+#   roothide -> 无前缀，Architecture: iphoneos-arm64e
+# 注意：roothide 方案只存在于 roothide/theos fork，官方 theos 会报 scheme 不存在。
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  theos:
+    name: theos-${{ matrix.scheme }}
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - scheme: rootless
+            arch: iphoneos-arm64
+            prefix: var/jb
+          - scheme: roothide
+            arch: iphoneos-arm64e
+            prefix: none
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Theos（roothide fork）+ ldid
+        run: |
+          set -euo pipefail
+          export THEOS="$RUNNER_TEMP/theos"
+          git clone --recursive --depth 1 -b master https://github.com/roothide/theos.git "$THEOS"
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+          echo "$THEOS/bin" >> $GITHUB_PATH
+          brew install ldid
+          command -v ldid && ldid -h 2>&1 | head -2 || true
+          ls "$THEOS/vendor/mod/"
+          test -d "$THEOS/vendor/mod/${{ matrix.scheme }}" || { echo "缺少 scheme 模块 ${{ matrix.scheme }}"; exit 1; }
+
+      - name: 准备 Python venv + Pillow（生成图标）
+        run: |
+          set -euo pipefail
+          brew install python@3.12
+          /opt/homebrew/bin/python3.12 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet --upgrade pip setuptools wheel
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet pillow
+          echo "PYTHON=$RUNNER_TEMP/venv/bin/python" >> $GITHUB_ENV
+
+      - name: 读取版本
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^PACKAGE_VERSION *= *//p' Makefile | head -1 | tr -d ' ')
+          test -n "$V"
+          echo "APP_VERSION=$V" >> $GITHUB_ENV
+          echo "版本 = $V"
+
+      - name: 源码自检
+        run: |
+          set -euo pipefail
+          fail=0
+          need() {
+            if ! grep -qE -- "$2" "$1"; then echo "MISSING $1 :: $2"; fail=1; fi
+          }
+          for f in Makefile control layout/DEBIAN/postinst layout/DEBIAN/prerm \
+                   JiboCleaner/App.swift JiboCleaner/ContentView.swift JiboCleaner/DetailViews.swift \
+                   JiboCleaner/Models.swift JiboCleaner/ScanViewModel.swift JiboCleaner/Scanner.swift \
+                   JiboCleaner/Parsers.swift JiboCleaner/Info.plist; do
+            test -f "$f" || { echo "缺文件 $f"; fail=1; }
+          done
+          need JiboCleaner/Scanner.swift 'class ScanEngine'
+          need JiboCleaner/Scanner.swift 'resolvingSymlinksInPath'
+          need JiboCleaner/Scanner.swift 'static func isDeletable'
+          need JiboCleaner/Scanner.swift 'orphanContainer'
+          need JiboCleaner/Scanner.swift 'loadZombieTweaks'
+          need JiboCleaner/Scanner.swift 'collectAptCaches'
+          need JiboCleaner/Scanner.swift 'analyzeDuplicates'
+          need JiboCleaner/Scanner.swift 'autoreleasepool'
+          need JiboCleaner/Scanner.swift 'footprintMB'
+          need JiboCleaner/Scanner.swift 'dupMaxFileSize'
+          need JiboCleaner/ScanViewModel.swift 'beginBackgroundTask'
+          need JiboCleaner/ContentView.swift 'ringGradient'
+          need JiboCleaner/Models.swift 'enum VersionCompare'
+          need JiboCleaner/App.swift 'JIBOCLEANER-1.6.0-FULLDISK-BACKGROUND'
+          need JiboCleaner/Scanner.swift 'TweakInject'
+          need JiboCleaner/Scanner.swift 'loadAppResidue'
+          need JiboCleaner/Scanner.swift 'dHash64'
+          need JiboCleaner/Models.swift 'emptyDetailed'
+          need JiboCleaner/Models.swift 'restoreDetailed'
+          need JiboCleaner/Models.swift 'restoreAllDetailed'
+          need JiboCleaner/Scanner.swift 'ensureAptSkeleton'
+          need JiboCleaner/Scanner.swift 'LastLaunchServicesMap'
+          need JiboCleaner/Models.swift 'enum HashCache'
+          need JiboCleaner/DetailViews.swift 'enum FilzaBridge'
+          need JiboCleaner/Info.plist 'LSApplicationQueriesSchemes'
+          need JiboCleaner/Scanner.swift 'bigFileThreshold'
+          need JiboCleaner/Scanner.swift 'func riskNote'
+          need JiboCleaner/Models.swift 'struct CleanRootCache'
+          need JiboCleaner/Models.swift 'enum Changelog'
+          need JiboCleaner/ContentView.swift 'struct WhatsNewView'
+          need JiboCleaner/Models.swift 'var useIncremental'
+          need JiboCleaner/ContentView.swift 'struct RingMascot'
+          need JiboCleaner/ContentView.swift 'struct CleanParticles'
+          need JiboCleaner/ContentView.swift 'showsIndicators: false'
+          need JiboCleaner/Models.swift 'func appBuckets'
+          need JiboCleaner/ContentView.swift 'struct AppBucketView'
+          need JiboCleaner/Scanner.swift 'func ownerOf'
+          need JiboCleaner/Models.swift 'var kindLabel'
+          need JiboCleaner/Models.swift 'func rebuildFromDisk'
+          need JiboCleaner/Models.swift 'enum IndexState'
+          need JiboCleaner/Scanner.swift 'static func isWeChat'
+          need JiboCleaner/Scanner.swift 'systemCacheRoots'
+          need JiboCleaner/ContentView.swift 'sheetRoute'
+          need JiboCleaner/ContentView.swift 'loadTrashAsync'
+          need JiboCleaner/Models.swift 'jibo-bak-'
+          need JiboCleaner/Models.swift 'var lockedCount'
+          need JiboCleaner/Scanner.swift 'loadStrayPluginArtifacts'
+          need JiboCleaner/ContentView.swift 'struct ReportView'
+          need JiboCleaner/Models.swift 'enum ScanCache'
+          need JiboCleaner/ScanViewModel.swift 'func exportReport'
+          need JiboCleaner/ContentView.swift 'var busy: Bool'
+          need JiboCleaner/ScanViewModel.swift 'func reset()'
+          need JiboCleaner/ContentView.swift 'homeButton'
+          need JiboCleaner/Models.swift 'final class TrashStore'
+          need JiboCleaner/Models.swift 'static var fast'
+          need JiboCleaner/ContentView.swift 'MascotStage'
+          need JiboCleaner/ContentView.swift 'TimelineView'
+          [ "$fail" -eq 0 ] || exit 1
+          echo "源码自检通过"
+
+      - name: 生成图标
+        run: $PYTHON tools/gen_icon_ci.py
+
+      - name: 版本号写入 Info.plist
+        run: |
+          set -euo pipefail
+          $PYTHON - <<'PY'
+          import os, plistlib
+          p = "JiboCleaner/Info.plist"
+          with open(p, "rb") as f:
+              pl = plistlib.load(f)
+          pl["CFBundleShortVersionString"] = os.environ["APP_VERSION"]
+          pl["CFBundleVersion"] = "1"
+          with open(p, "wb") as f:
+              plistlib.dump(pl, f, sort_keys=False)
+          print("Info.plist ->", pl["CFBundleShortVersionString"])
+          PY
+
+      - name: 纠正维护脚本权限
+        run: |
+          set -euo pipefail
+          chmod 0755 layout/DEBIAN/postinst layout/DEBIAN/prerm
+          ls -l layout/DEBIAN/
+
+      - name: 对齐 control 架构（${{ matrix.scheme }}）
+        run: |
+          set -euo pipefail
+          sed -i '' "s/^Architecture:.*/Architecture: ${{ matrix.arch }}/" control
+          cat control
+
+      - name: make clean package (${{ matrix.scheme }})
+        id: mk
+        env:
+          SCHEME: ${{ matrix.scheme }}
+        run: |
+          set +e
+          make clean package THEOS_PACKAGE_SCHEME="$SCHEME" THEOS_PACKAGE_DEBUG=0 \
+            > "theos-$SCHEME.log" 2>&1
+          rc=$?
+          echo "===== make rc=$rc ====="
+          tail -150 "theos-$SCHEME.log"
+          echo "--- errors ---"
+          grep -nE "error:|Error [0-9]|does not exist|No rule|command not found" "theos-$SCHEME.log" | head -40
+          echo "--- 产物 ---"
+          ls -la packages/ 2>/dev/null || echo "packages/ 不存在"
+          echo "rc=$rc" >> $GITHUB_OUTPUT
+          exit 0
+
+      - name: 产物门禁（架构 / 前缀 / 内容）
+        id: gate
+        if: steps.mk.outputs.rc == '0'
+        env:
+          SCHEME: ${{ matrix.scheme }}
+          ARCH: ${{ matrix.arch }}
+          PFX: ${{ matrix.prefix }}
+        run: |
+          set +e
+          if [ "$PFX" = "none" ]; then PFX=""; fi
+          $PYTHON tools/verify_theos.py "$SCHEME" "$ARCH" "$PFX" "$APP_VERSION" \
+            > "verify-$SCHEME.log" 2>&1
+          rc=$?
+          cat "verify-$SCHEME.log"
+          echo "rc=$rc" >> $GITHUB_OUTPUT
+          exit 0
+
+      - name: entitlements 检查
+        if: steps.gate.outputs.rc == '0'
+        env:
+          SCHEME: ${{ matrix.scheme }}
+          PFX: ${{ matrix.prefix }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          DEB=$(ls packages/*.deb | head -1)
+          OUT="JiboCleaner-${APP_VERSION}-test-${SCHEME}.deb"
+          cp "$DEB" "$OUT"
+          $PYTHON - "$OUT" <<'PY'
+          import sys, io, lzma, tarfile, gzip
+          from pathlib import Path
+          raw = Path(sys.argv[1]).read_bytes()
+          assert raw[:8] == b"!<arch>\n"
+          p, members = 8, {}
+          while p + 60 <= len(raw):
+              h = raw[p:p+60]
+              name = h[:16].decode().strip().rstrip("/")
+              size = int(h[48:58].decode().strip())
+              members[name] = raw[p+60:p+60+size]
+              p += 60 + size + (size & 1)
+          key = next(k for k in members if k.startswith("data.tar"))
+          blob = members[key]
+          if key.endswith(".xz"): blob = lzma.decompress(blob)
+          elif key.endswith(".gz"): blob = gzip.decompress(blob)
+          with tarfile.open(fileobj=io.BytesIO(blob)) as tf:
+              names = tf.getnames()
+              binname = next(n for n in names if n.endswith("/JiboCleaner") and ".app/" in n)
+              data = tf.extractfile(binname).read()
+          ok = b"platform-application" in data and b"com.apple.private.security.no-sandbox" in data
+          print("binary bytes:", len(data))
+          print("entitlements embedded:", ok)
+          if not ok:
+              raise SystemExit("可执行文件里没有 entitlements，装上去是沙盒态")
+          PY
+          shasum -a 256 "$OUT" | tee "$OUT.sha256"
+
+      # 门禁全绿就往「季伯」源里推一个，手机上刷新源即可升级
+      - name: 发布到季伯源
+        if: steps.gate.outputs.rc == '0'
+        env:
+          TOKEN: ${{ secrets.REPO_PUSH_TOKEN }}
+          SCHEME: ${{ matrix.scheme }}
+        run: |
+          set -euo pipefail
+          OUTFILE="JiboCleaner-${APP_VERSION}-test-${SCHEME}.deb"
+          if [ ! -f "$OUTFILE" ]; then echo "没有产物，跳过发布"; exit 0; fi
+          if [ -z "${TOKEN:-}" ]; then echo "缺少 REPO_PUSH_TOKEN，跳过发布"; exit 0; fi
+          TMP="$RUNNER_TEMP/jibo-repo"
+          rm -rf "$TMP"
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/xiaohuoche1/jibo-repo.git" "$TMP"
+          mkdir -p "$TMP/debs"
+          cp "$OUTFILE" "$TMP/debs/"
+          # 源里只保留当前版本：按「版本号」保留，两个架构各自提交时不会互删
+          for old in "$TMP/debs"/JiboCleaner-*.deb; do
+            [ -e "$old" ] || continue
+            case "$(basename "$old")" in
+              JiboCleaner-"${APP_VERSION}"-*) continue ;;
+            esac
+            rm -f "$old"
+            echo "移除旧版本包 $(basename "$old")"
+          done
+          cd "$TMP"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add debs
+          if git diff --cached --quiet; then echo "源里已是同版本，跳过"; exit 0; fi
+          git commit -m "auto: 清道夫 ${APP_VERSION} (${SCHEME})"
+          git push origin HEAD:main
+          echo "已发布到季伯源：debs/$OUTFILE"
+
+      - name: 推送交付/诊断分支
+        if: always()
+        env:
+          SCHEME: ${{ matrix.scheme }}
+          MK_RC: ${{ steps.mk.outputs.rc }}
+          GATE_RC: ${{ steps.gate.outputs.rc }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "${GATE_RC:-1}" = "0" ]; then KIND="delivery"; else KIND="diag"; fi
+          BR="theos-$SCHEME-$KIND-${GITHUB_RUN_ID}"
+          git switch -C "$BR"
+          git add -f packages/*.deb 2>/dev/null || true
+          for f in "JiboCleaner-${APP_VERSION}-test-$SCHEME.deb" "JiboCleaner-${APP_VERSION}-test-$SCHEME.deb.sha256" \
+                   "theos-$SCHEME.log" "verify-$SCHEME.log" "SHA256SUMS-$SCHEME.txt"; do
+            if [ -f "$f" ]; then git add -f "$f"; fi
+          done
+          git commit -m "theos($SCHEME) mk=${MK_RC:-?} gate=${GATE_RC:-?}: JiboCleaner $APP_VERSION" || true
+          git push origin "HEAD:$BR" --force
+          echo "分支: $BR"
+
+      - name: 结论
+        run: |
+          set -euo pipefail
+          MK="${{ steps.mk.outputs.rc }}"
+          GATE="${{ steps.gate.outputs.rc }}"
+          echo "make rc=${MK:-?} gate rc=${GATE:-?}"
+          test "${MK:-1}" = "0"
+          test "${GATE:-1}" = "0"

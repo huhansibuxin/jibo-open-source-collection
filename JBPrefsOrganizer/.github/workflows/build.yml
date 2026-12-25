@@ -1,0 +1,107 @@
+name: Build 季伯归类 Deb
+
+# macOS runner + Xcode 工具链，原生 arm64 + arm64e 双切片，出 rootless / roothide 双包。
+# 两个 scheme 放在同一个 job 里顺序编译：macOS runner 排队很慢，只占一次名额。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装打包依赖
+        run: brew install ldid dpkg make
+
+      - name: 安装 roothide/theos
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS" --depth 1
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+
+      - name: 链接 Xcode 自带 iOS SDK
+        run: |
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS16.0.sdk"
+
+      - name: 编译 + 重签 + 出双包
+        run: |
+          set -euo pipefail
+          export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          mkdir -p dist
+
+          for SCHEME in rootless roothide; do
+            echo "==================== $SCHEME ===================="
+            make clean >/dev/null 2>&1 || true
+            make package ARCHS="arm64 arm64e" THEOS_PACKAGE_SCHEME=$SCHEME THEOS_PACKAGE_DEBUG=0 FINALPACKAGE=1
+
+            DEB=$(ls -1t packages/*.deb | head -1)
+            echo "原始产物：$DEB"
+            PKG=$(dpkg-deb -f "$DEB" Package)
+            VER=$(dpkg-deb -f "$DEB" Version)
+            VER_CLEAN=${VER%-test}
+
+            FIX=/tmp/fix-$SCHEME
+            rm -rf "$FIX" && mkdir -p "$FIX/root"
+            dpkg-deb -x "$DEB" "$FIX/root"
+            dpkg-deb -e "$DEB" "$FIX/root/DEBIAN"
+
+            # 1) 注入 dylib：空签
+            find "$FIX/root" -name '*.dylib' | while read -r f; do
+              echo "== resign dylib: $f"; ldid -s "$f"
+            done
+
+            # 2) 偏好 bundle 控制器：带 entitlements 签
+            ENT="$PWD/JBPrefsOrganizer/JBPrefsOrganizer.entitlements"
+            find "$FIX/root" -path '*PreferenceBundles*' -type f | while read -r f; do
+              case "$f" in *.plist|*.png|*.lproj/*) continue ;; esac
+              echo "== resign prefs bin: $f"; ldid -S"$ENT" "$f"
+            done
+
+            # 3) 注入过滤 plist 转二进制
+            find "$FIX/root" -path '*DynamicLibraries*' -name '*.plist' | while read -r f; do
+              echo "== bplist: $f"; plutil -convert binary1 "$f"
+            done
+
+            find "$FIX/root" -name '.DS_Store' -delete
+
+            if [ "$SCHEME" = "rootless" ]; then
+              NAME="季伯归类-${VER_CLEAN}-测试-无根.deb"
+            else
+              NAME="季伯归类-${VER_CLEAN}-测试-隐根.deb"
+            fi
+            dpkg-deb --root-owner-group -b "$FIX/root" "dist/${NAME}"
+
+            echo "== 校验 $NAME"
+            DYLIB=$(find "$FIX/root" -name '*.dylib' | head -1)
+            lipo -info "$DYLIB" || true
+            dpkg-deb -f "dist/${NAME}" Package Version Architecture
+            rm -rf packages
+          done
+
+      - name: 架构校验
+        run: |
+          set -e
+          for f in $(find dist -name '*.deb'); do
+            echo "===== $f"
+            rm -rf /tmp/chk && mkdir -p /tmp/chk
+            dpkg-deb -x "$f" /tmp/chk
+            for b in $(find /tmp/chk -name '*.dylib') $(find /tmp/chk -path '*PreferenceBundles*' -type f ! -name '*.plist' ! -name '*.png'); do
+              echo "--- $b"; lipo -info "$b" || true
+            done
+          done
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: 季伯归类-deb
+          path: dist/*.deb
+          retention-days: 14

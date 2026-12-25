@@ -1,0 +1,6 @@
+目标 iOS 15.0-17.3.1 全系列机型；触摸轨迹指示器注入 SpringBoard。
+已完成：云端 Theos 真实编译、Apple codesign --verify --strict 严格验签、
+Mach-O 结构/架构/最低版本/依赖/符号/字符串静态校验、CodeDirectory(execSegLimit)/PAC 指令校验、
+设置页资源与 PreferenceLoader 绑定校验。
+未完成：iPhone 真机安装、注入、真机触摸轨迹实测。
+CI 全绿不等于设备上真的显示轨迹，也不代表所有手势/多指场景都正常。

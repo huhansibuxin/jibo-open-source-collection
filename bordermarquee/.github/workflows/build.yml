@@ -1,0 +1,104 @@
+name: Build 季伯灯 Deb
+
+# macOS runner + Xcode 工具链，编 arm64 + arm64e 双切片，出 rootless / roothide 双包。
+# Linux ld64 产出的 arm64e 是旧 ABI，readClass 处会 PAC trap；原生 arm64e 只能在
+# macOS/Xcode 工具链编译，所以双引擎包走这里。
+#
+# 注意：不用 matrix 并行。公共仓库 macOS runner 池紧张时，第二个 job 会长时间排队
+# 直到被取消（表现为 cancelled、没有日志）。改为单 job 内串行编两个引擎，稳定出齐。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装打包依赖
+        run: brew install ldid dpkg make
+
+      - name: 安装 roothide/theos
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS" --depth 1
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+
+      - name: 链接 Xcode 自带 iOS SDK
+        run: |
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS16.0.sdk"
+
+      - name: 编译并重签双引擎包
+        run: |
+          set -e
+          mkdir -p out
+          for SCHEME in rootless roothide; do
+            echo "===================== build $SCHEME"
+            rm -rf packages
+            make clean > /dev/null
+            make package ARCHS="arm64 arm64e" THEOS_PACKAGE_SCHEME=$SCHEME THEOS_PACKAGE_DEBUG=0 FINALPACKAGE=1
+            DEB=$(ls -1t packages/*.deb | head -1)
+            echo "产物：$DEB"
+
+            rm -rf /tmp/fix && mkdir -p /tmp/fix/root/DEBIAN
+            dpkg-deb -x "$DEB" /tmp/fix/root
+            dpkg-deb -e "$DEB" /tmp/fix/root/DEBIAN
+
+            PKG=$(awk '/^Package:/{print $2}' /tmp/fix/root/DEBIAN/control)
+            VER=$(awk '/^Version:/{print $2}' /tmp/fix/root/DEBIAN/control)
+
+            # 1) 注入 dylib：空签（对齐设备上可正常注入的参照）
+            find /tmp/fix/root -name '*.dylib' | while read -r f; do
+              echo "== resign dylib: $f"; ldid -s "$f"
+            done
+
+            # 2) 偏好 bundle 控制器：带 entitlements 签
+            ENT=BorderMarquee/BorderMarquee.entitlements
+            find /tmp/fix/root -path '*PreferenceBundles*' -type f | while read -r f; do
+              case "$f" in *.plist|*.png|*.lproj/*) continue ;; esac
+              echo "== resign prefs bin: $f"; ldid -S"$ENT" "$f"
+            done
+
+            # 3) 注入过滤 plist 转二进制
+            find /tmp/fix/root -path '*DynamicLibraries*' -name '*.plist' | while read -r f; do
+              echo "== bplist: $f"; plutil -convert binary1 "$f"
+            done
+
+            # 4) 清隐藏文件
+            find /tmp/fix/root -name '.DS_Store' -delete
+
+            # 5) 重打包（文件名带 scheme）
+            dpkg-deb --root-owner-group -b /tmp/fix/root "out/${PKG}_${VER}_${SCHEME}.deb"
+          done
+          ls -l out
+
+      - name: 校验架构与签名
+        run: |
+          set -e
+          for DEB in out/*.deb; do
+            echo "########## $DEB"
+            dpkg-deb -I "$DEB" | sed -n '/Package/,/Description/p'
+            rm -rf /tmp/check && mkdir -p /tmp/check
+            dpkg-deb -x "$DEB" /tmp/check
+            for f in $(find /tmp/check -name '*.dylib') $(find /tmp/check -path '*PreferenceBundles*' -type f ! -name '*.plist' ! -name '*.png'); do
+              echo "===== $f"
+              lipo -info "$f" || true
+              otool -l "$f" | grep -c LC_CODE_SIGNATURE || true
+            done
+          done
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: debs
+          path: out/*.deb
+          retention-days: 7

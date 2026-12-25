@@ -1,0 +1,10 @@
+Package: com.jiboteng.sileotranslate
+Name: 季伯 sileo 翻译
+Version: 0.1.0-beta7
+Architecture: iphoneos-arm64
+Section: Tweaks
+Maintainer: 季伯腾
+Author: 季伯腾
+Depends: mobilesubstrate | ellekit, preferenceloader, firmware (>= 15.0), firmware (<< 17.3.2)
+Description: Sileo 原生详情页一键中文阅读面板。全程免费：必应翻译（免密钥、国内直连）→ MyMemory 公共接口按顺序回退，不需要账号、密钥或付费。iOS 15.0–17.3.1 为适配目标，非全机型验证承诺。
+Homepage: https://github.com/xiaohuoche1/JiboSileoTranslate

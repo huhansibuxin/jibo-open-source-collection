@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Filter</key>
+	<dict>
+		<!-- 只注入蜂鸟众包（饿了么骑手端）本身，不碰其他 App。
+		     自检版曾加 com.apple.Preferences，实测该引擎不往设置进程注，已撤掉。 -->
+		<key>Bundles</key>
+		<array>
+			<string>me.ele.ios.LPDCrowdsourceAppStore</string>
+		</array>
+	</dict>
+</dict>
+</plist>

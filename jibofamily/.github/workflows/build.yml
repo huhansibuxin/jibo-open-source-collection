@@ -1,0 +1,51 @@
+name: Build 季伯全家桶 Prefs Bundle
+
+# macOS runner + Xcode 工具链，编 arm64 + arm64e 双切片。
+# Linux clang 产出的 arm64e objc 元数据在 Preferences 进程里会 readClass SIGBUS，
+# 原生 arm64e 只能在 macOS/Xcode 下编，所以设置包走这里出。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装打包依赖
+        run: brew install ldid dpkg make || true
+
+      - name: 安装 roothide/theos
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS" --depth 1
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+
+      - name: 链接 Xcode 自带 iOS SDK
+        run: |
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS16.0.sdk"
+          ls -l "$THEOS/sdks"
+
+      - name: 编译设置包
+        run: make clean all ARCHS="arm64 arm64e" FINALPACKAGE=1
+
+      - name: 收集产物并看架构
+        run: |
+          mkdir -p out
+          BIN=$(find . -name JiBoFamilyPrefs -type f -path "*.theos*" | head -1)
+          echo "found: $BIN"
+          cp -f "$BIN" out/JiBoFamilyPrefs
+          lipo -info out/JiBoFamilyPrefs
+          lipo -info out/JiBoFamilyPrefs | grep -q arm64e && echo "arm64e slice OK" || exit 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JiBoFamilyPrefs
+          path: out/JiBoFamilyPrefs

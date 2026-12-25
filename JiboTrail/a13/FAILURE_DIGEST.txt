@@ -1,0 +1,41 @@
+run=50980454028 attempt=1 sha=2e40c587faba92a3b4fcf163ba416068ad814c8a
+build_rc=0 verify_rc=0
+build_rc_rh=0 verify_rc_rh=0
+===== dist/roothide-build.log =====
+1:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+7:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+8:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+9:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+18:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+20:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+21:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+29:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+40:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+42:[JiboTrail] scheme=roothide ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+
+===== dist/roothide-verification.log =====
+88:VERIFY OK: 86 checks passed
+
+===== dist/rootless-build.log =====
+1:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+7:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+8:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+9:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+18:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+20:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+21:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+29:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+40:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+42:[JiboTrail] scheme=rootless ARCHS=arm64 TARGET=iphone:clang:18.5:15.0
+
+===== dist/rootless-verification.log =====
+88:VERIFY OK: 86 checks passed
+
+===== dist/roothide-arch-facts.txt =====
+1:--- lipo -archs ---
+
+===== dist/rootless-arch-facts.txt =====
+1:--- lipo -archs ---
+
+===== dist/contract-tests.json =====
+

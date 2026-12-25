@@ -1,0 +1,170 @@
+name: Build Deb (Rootless + RootHide)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [ rootless, roothide ]
+    runs-on: macos-15
+
+    env:
+      SCHEME: ${{ matrix.scheme }}
+      PKGVER: 2.4.0
+      SPONSOR_QR: "wxp://f2f0WnVHiohsVTW9ZYRp63RtucPbTM4RA6mlmzZk3cMfgeM"
+
+    steps:
+      - name: Checkout 源码
+        uses: actions/checkout@v4
+
+      - name: 还原 2.4.0 改动
+        run: python3 tools/restore.py
+
+      - name: 生成赞助二维码
+        shell: bash
+        run: |
+          if ! command -v qrencode >/dev/null 2>&1; then
+            brew install qrencode || exit 1
+          fi
+          qrencode -o WeatherClockTweak/Resources/SponsorQR.png -s 16 -m 4 -l M "$SPONSOR_QR" || exit 1
+          ls -l WeatherClockTweak/Resources/SponsorQR.png || exit 1
+
+      - name: 打印工具链版本
+        shell: bash
+        run: |
+          xcodebuild -version || true
+          echo "SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      - name: 安装打包依赖
+        shell: bash
+        run: |
+          brew install ldid dpkg make 2>/dev/null || brew install ldid dpkg || true
+          echo "ldid: $(command -v ldid || echo MISSING)"
+          echo "dpkg-deb: $(command -v dpkg-deb || echo MISSING)"
+
+      - name: 安装 roothide/theos（含私有头与 substrate）
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS" --depth 1 || exit 1
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+          ls "$THEOS/include" | head -20
+
+      - name: 链接 Xcode 自带 iOS SDK
+        run: |
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK_VER=$SDK_VER"
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS16.0.sdk"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS15.0.sdk"
+          ls -l "$THEOS/sdks"
+
+      # 预检直接交给 theos 的 make —— 它会用私有头（substrate.h / SpringBoard 等）
+      # 单独用 Xcode SDK 做 -fsyntax-only 必然失败，那是假错误
+      - name: 编译 ${{ matrix.scheme }} 包
+        shell: bash
+        working-directory: WeatherClockTweak
+        run: |
+          set -u
+          make clean package THEOS_PACKAGE_SCHEME=${{ matrix.scheme }} THEOS_PACKAGE_DEBUG=0 > /tmp/build.log 2>&1
+          rc=$?
+          echo "================ make rc=$rc ================"
+          echo "----- error/warning 摘录（含上下文）-----"
+          grep -nE "error:|fatal error:|No such file" /tmp/build.log | head -60 || echo "(无 error)"
+          echo "----- 末尾 80 行 -----"
+          tail -80 /tmp/build.log
+          ls -l packages/ || true
+          exit $rc
+
+      - name: 解包重签 dylib 与偏好 bundle
+        shell: bash
+        working-directory: WeatherClockTweak
+        run: |
+          set -u
+          rm -rf /tmp/fix && mkdir -p /tmp/fix/root/DEBIAN
+          DEB=$(ls -1t packages/*.deb 2>/dev/null | head -1)
+          [ -n "$DEB" ] || { echo "ERROR: 无 deb 产物"; exit 1; }
+          echo "产物: $DEB"
+          dpkg-deb -x "$DEB" /tmp/fix/root || exit 1
+          dpkg-deb -e "$DEB" /tmp/fix/root/DEBIAN || exit 1
+          perl -i -pe "s/^Version: .*/Version: ${PKGVER}/" /tmp/fix/root/DEBIAN/control
+
+          DYLIB=$(find /tmp/fix/root -name 'WeatherClock.dylib')
+          echo "sign dylib: $DYLIB"
+          ldid -SWeatherClock/WeatherClock.entitlements "$DYLIB" || exit 1
+
+          PREFBIN=$(find /tmp/fix/root -path '*PreferenceBundles*' -name 'WeatherClockPrefs' -type f)
+          [ -n "$PREFBIN" ] || { echo "ERROR: 缺 WeatherClockPrefs"; exit 1; }
+          ldid -SWeatherClock/WeatherClock.entitlements "$PREFBIN" || exit 1
+
+          INJPLIST=$(find /tmp/fix/root -path '*DynamicLibraries*' -name 'WeatherClock.plist')
+          plutil -convert binary1 "$INJPLIST" || exit 1
+
+          chown -R 0:0 /tmp/fix/root 2>/dev/null || sudo chown -R 0:0 /tmp/fix/root || true
+
+          rm -f packages/*.deb
+          NAME="com.jiboteng.weatherclock_${PKGVER}-1_iphoneos-${SCHEME}.deb"
+          dpkg-deb -b /tmp/fix/root "packages/$NAME" || exit 1
+          ls -l packages/
+
+      - name: 校验产物
+        shell: bash
+        working-directory: WeatherClockTweak
+        run: |
+          set -u
+          rm -rf /tmp/check && mkdir -p /tmp/check
+          dpkg-deb -x packages/*.deb /tmp/check || exit 1
+          DYLIB=$(find /tmp/check -name '*.dylib' | head -1)
+          echo "dylib: $DYLIB"
+          file "$DYLIB" || true
+          lipo -info "$DYLIB" 2>/dev/null || true
+          SIG=$(otool -l "$DYLIB" | grep -c LC_CODE_SIGNATURE || echo 0)
+          echo "签名段: $SIG"
+          [ "$SIG" -ge 1 ] || { echo "ERROR: 无签名段"; exit 1; }
+
+          PREFBIN=$(find /tmp/check -path '*PreferenceBundles*' -name 'WeatherClockPrefs' -type f)
+          [ -n "$PREFBIN" ] || { echo "ERROR: 缺 bundle 二进制"; exit 1; }
+          PSIG=$(otool -l "$PREFBIN" | grep -c LC_CODE_SIGNATURE || echo 0)
+          echo "bundle 签名段: $PSIG"
+
+          echo "== 偏好 bundle 资源 =="
+          find /tmp/check -path '*WeatherClockPrefs.bundle*' -type f | sort || true
+          QR=$(find /tmp/check -path '*WeatherClockPrefs.bundle*' -name 'SponsorQR.png' | head -1)
+          echo "SponsorQR: ${QR:-缺失}"
+
+          echo "== 最低系统版本 =="
+          otool -l "$DYLIB" | grep -A4 LC_BUILD_VERSION | head -8 || true
+          echo "== 安装路径 =="
+          find /tmp/check -maxdepth 4 -type d | sort || true
+          echo "校验完成"
+
+      - name: 保存编译日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.scheme }}
+          path: /tmp/build.log
+          retention-days: 7
+
+      - name: 保存源码快照（失败时排查用）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: src-snapshot-${{ matrix.scheme }}
+          path: |
+            WeatherClockTweak/Makefile
+            WeatherClockTweak/control
+          retention-days: 3
+
+      - name: 上传 ${{ matrix.scheme }} deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeatherClock-${{ matrix.scheme }}-deb
+          path: WeatherClockTweak/packages/*.deb
+          retention-days: 7

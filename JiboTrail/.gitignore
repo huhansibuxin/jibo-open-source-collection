@@ -1,0 +1,8 @@
+.theos/
+packages/
+dist/
+*.deb
+prefs/Resources/JiboTrailIcon*.png
+layout/Library/PreferenceLoader/Preferences/JiboTrailIcon*.png
+__pycache__/
+.DS_Store

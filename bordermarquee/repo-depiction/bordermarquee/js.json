@@ -1,0 +1,95 @@
+{
+  "class": "DepictionTabView",
+  "headerImage": "https://sini921.github.io/repo/images/dingtu.png",
+  "minVersion": "0.3",
+  "tabs": [
+    {
+      "class": "DepictionStackView",
+      "tabname": "插件介绍",
+      "views": [
+        {
+          "text": "点此加入我们的装逼撩骚群",
+          "action": "https://t.me/jibozhijia",
+          "openExternal": 1,
+          "class": "DepictionButtonView"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "markdown": "## 描述\n- 屏幕内边缘四周 LED 跑马灯带，圆角跟随屏幕曲率\n- 13 种灯效：彩色渐变 / 呼吸 / 追光流星 / 霓虹 / 氛围 / 爆闪 / 流水 / 屏幕流水灯 / 常亮静止 / 七彩呼吸 / 七彩爆闪 / 七彩渐变 / 七彩追光流星\n- 流水支持全彩 / 暖色 / 冷色 / 荧光配色，七彩模式七色自动切换\n- 可调快慢、灯条长短、宽度、光点与间隙、离边距离、顶部避让、光晕、方向、整体缩放、圆角、呼吸频率、亮度、预设色与 RGB 自定义色\n- 触发场景：常亮 / 仅充电 / 通知提醒；支持显示范围、夜间定时熄灭或降亮微光、低电量红闪、全屏 App 自动隐藏、灵动岛避让\n- 提供 rootless（无根）与 roothide（隐根）两种安装包，适配 iOS 15.0–17.3.1",
+          "useSpacing": true,
+          "class": "DepictionMarkdownView"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "class": "DepictionHeaderView",
+          "title": "其他",
+          "useBoldText": true,
+          "useBottomMargin": false
+        },
+        {
+          "class": "DepictionSpacerView",
+          "spacing": 8
+        },
+        {
+          "class": "DepictionTableTextView",
+          "text": "0.4.16-test",
+          "title": "版本"
+        },
+        {
+          "class": "DepictionTableTextView",
+          "text": "2026年12月05日",
+          "title": "更新日期"
+        },
+        {
+          "class": "DepictionTableTextView",
+          "text": "iOS 15.0 – 17.3.1",
+          "title": "支持的系统"
+        }
+      ]
+    },
+    {
+      "class": "DepictionStackView",
+      "tabname": "更新日志",
+      "views": [
+        {
+          "text": "点此加入我们的装逼撩骚群",
+          "action": "https://t.me/jibozhijia",
+          "openExternal": 1,
+          "class": "DepictionButtonView"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "markdown": "#### 版本: 0.4.16-test\n- 修复流水 / 屏幕流水灯模式下误显示「使用 RGB 自定义色」开关与 RGB 滑杆\n\n#### 版本: 0.4.15-test\n- 修复屏幕流水灯不跟随流水配色方案：两股灯条按方案调色板循环换色\n\n#### 版本: 0.4.14-test\n- 更换插件设置图标\n- 屏幕流水灯起点修正为顶部正中心，左右两股沿边框等速反向流动，条长随灯条长短调节\n- 设置面板按基础 / 颜色 / 灯效细节 / 触发场景 / 显示控制重新分组归类\n- 移除充电时的绿色进度环\n- 插件更名为「季伯灯」",
+          "useSpacing": true,
+          "class": "DepictionMarkdownView"
+        }
+      ]
+    },
+    {
+      "class": "DepictionStackView",
+      "tabname": "本源公告",
+      "views": [
+        {
+          "text": "点此加入我们的装逼撩骚群",
+          "action": "https://t.me/jibozhijia",
+          "openExternal": 1,
+          "class": "DepictionButtonView"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "markdown": "## 季伯之家源:\n- 本源仅为搬运一些自已常用的插件方便自用以及学习交流测试备份\n- 源内插件均来自互联网\n- 安装以后请于24小时内删除\n- 安装以后出现异常与本源无关\n- 如有冒犯，请联系我指定下架某个插件\n- 季伯奥迪哥",
+          "useSpacing": true,
+          "class": "DepictionMarkdownView"
+        }
+      ]
+    }
+  ]
+}

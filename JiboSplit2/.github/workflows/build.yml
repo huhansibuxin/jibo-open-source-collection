@@ -1,0 +1,119 @@
+name: JiboSplit2 build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  THEOS_COMMIT: 8405d315
+  SDK_NAME: iPhoneOS16.5.sdk
+
+jobs:
+  build:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [rootless, roothide]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Theos
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
+          cd "$HOME/theos"
+          git fetch --depth 1 origin "$THEOS_COMMIT" || true
+          git checkout "$THEOS_COMMIT" || true
+          mkdir -p sdks
+          curl -fsSL --retry 3 -o /tmp/sdks.zip https://github.com/theos/sdks/archive/refs/heads/master.zip
+          unzip -q /tmp/sdks.zip -d /tmp/sdk-src
+          cp -R "/tmp/sdk-src/sdks-master/$SDK_NAME" sdks/
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          echo "$HOME/theos/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
+
+      - name: Install tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install ldid dpkg xz || true
+
+      - name: Portable geometry tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          clang -std=c11 -Wall -Wextra -Isrc/Core \
+            -o /tmp/test_geometry Tests/test_geometry.c src/Core/JBSGeometry.c -lm
+          /tmp/test_geometry | tee dist/geometry-tests.log
+
+      - name: Build ${{ matrix.scheme }}
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          set +e
+          make clean package \
+            TARGET=iphone:clang:16.5:15.0 \
+            ARCHS="arm64 arm64e" \
+            THEOS_PACKAGE_SCHEME=${{ matrix.scheme }} \
+            THEOS_PACKAGE_DEBUG=0 FINALPACKAGE=1 2>&1 | tee dist/build-${{ matrix.scheme }}.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          echo "build_rc=$RC" | tee -a dist/build-status-${{ matrix.scheme }}.txt
+          DEB=$(find packages -maxdepth 1 -name '*.deb' -type f | head -1 || true)
+          if [ -n "$DEB" ]; then
+            cp "$DEB" "dist/JiboSplit2-0.1.0-${{ matrix.scheme }}.deb"
+            dpkg-deb -f "$DEB" >> dist/build-status-${{ matrix.scheme }}.txt || true
+            dpkg-deb -c "$DEB" > dist/contents-${{ matrix.scheme }}.txt || true
+            rm -rf /tmp/unpack-${{ matrix.scheme }} && mkdir -p /tmp/unpack-${{ matrix.scheme }}
+            dpkg-deb -x "$DEB" /tmp/unpack-${{ matrix.scheme }}
+            find /tmp/unpack-${{ matrix.scheme }} -name '*.dylib' -exec sh -c \
+              'echo "== $1 =="; lipo -archs "$1"; ls -l "$1"' _ {} \; | tee -a dist/build-status-${{ matrix.scheme }}.txt
+          else
+            echo "NO_DEB_PRODUCED" | tee -a dist/build-status-${{ matrix.scheme }}.txt
+          fi
+          exit 0
+
+      - name: Checksums
+        shell: bash
+        run: |
+          cd dist
+          shasum -a 256 *.deb *.log 2>/dev/null > SHA256SUMS-${{ matrix.scheme }}.txt || true
+          cat SHA256SUMS-${{ matrix.scheme }}.txt || true
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiboSplit2-${{ matrix.scheme }}-${{ github.run_id }}
+          path: dist/*
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish delivery branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BRANCH="delivery-${{ matrix.scheme }}-${GITHUB_RUN_ID}"
+          TMP="$RUNNER_TEMP/jbs-delivery"
+          rm -rf "$TMP" && mkdir -p "$TMP"
+          cp dist/* "$TMP/" 2>/dev/null || true
+          cd "$TMP"
+          git init -q -b "$BRANCH"
+          git config user.name 'JiboSplit CI'
+          git config user.email 'ci@jiboteng.local'
+          git add -A
+          git commit -m "JiboSplit2 ${{ matrix.scheme }} run ${GITHUB_RUN_ID}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${BRANCH}"

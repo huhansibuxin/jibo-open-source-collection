@@ -1,0 +1,99 @@
+name: Build JiboCleaner IPA
+
+# TrollStore 用的 IPA / TIPA（沙盒外用 entitlements 打包）
+# 双引擎 deb 由 build-theos.yml 负责
+on:
+  workflow_dispatch:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 准备 Python venv + Pillow
+        run: |
+          set -euo pipefail
+          brew install python@3.12 || true
+          /opt/homebrew/bin/python3.12 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet --upgrade pip setuptools wheel
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet pillow
+          echo "PYTHON=$RUNNER_TEMP/venv/bin/python" >> $GITHUB_ENV
+
+      - name: 读取版本
+        id: v
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^PACKAGE_VERSION *= *//p' Makefile | head -1 | tr -d ' ')
+          test -n "$V"
+          echo "version=$V" >> $GITHUB_OUTPUT
+          echo "版本 = $V"
+
+      - name: 生成图标
+        run: $PYTHON tools/gen_icon_ci.py
+
+      - name: 构建
+        run: |
+          set +e
+          xcodebuild -project JiboCleaner.xcodeproj -scheme JiboCleaner \
+            -configuration Release -sdk iphoneos -derivedDataPath build \
+            ARCHS="arm64" ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION=${{ steps.v.outputs.version }} CURRENT_PROJECT_VERSION=1 \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            > /tmp/xcb.log 2>&1
+          rc=$?
+          echo "===== xcodebuild rc=$rc ====="
+          grep -n "error:" /tmp/xcb.log | head -40
+          grep -n -A3 -B3 "error:" /tmp/xcb.log | head -120
+          tail -60 /tmp/xcb.log
+          exit $rc
+
+      - name: 定位 app
+        id: find
+        run: |
+          set -euo pipefail
+          APP=$(find build -name "JiboCleaner.app" -type d | head -1)
+          test -n "$APP"
+          echo "app=$APP" >> $GITHUB_OUTPUT
+          ls -la "$APP"
+
+      - name: 签名
+        run: |
+          set -euo pipefail
+          APP="${{ steps.find.outputs.app }}"
+          ENT="JiboCleaner/JiboCleaner.entitlements"
+          /usr/bin/codesign --force --sign - --entitlements "$ENT" --timestamp=none "$APP/JiboCleaner"
+          /usr/bin/codesign --force --deep --sign - --entitlements "$ENT" --timestamp=none "$APP"
+          /usr/bin/codesign --verify --deep --strict "$APP" && echo "verify OK"
+
+      - name: 打 ipa / tipa / rootless deb
+        run: |
+          set -euo pipefail
+          APP="${{ steps.find.outputs.app }}"
+          V="${{ steps.v.outputs.version }}"
+          $PYTHON tools/build_ipa.py "$APP" "JiboCleaner_${V}.ipa"
+          cp "JiboCleaner_${V}.ipa" "JiboCleaner_${V}.tipa"
+          $PYTHON tools/package_deb.py "$APP" "JiboCleaner_${V}_rootless.deb"
+          ls -lh "JiboCleaner_${V}.ipa" "JiboCleaner_${V}.tipa" "JiboCleaner_${V}_rootless.deb"
+
+      - name: 产物门禁
+        run: |
+          set -euo pipefail
+          $PYTHON tools/verify_build.py "${{ steps.v.outputs.version }}"
+
+      - name: 上传构建 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiboCleaner-${{ steps.v.outputs.version }}-ipa
+          path: |
+            JiboCleaner_*.ipa
+            JiboCleaner_*.tipa
+            JiboCleaner_*_rootless.deb
+            SHA256SUMS.txt
+          retention-days: 60
+          if-no-files-found: error

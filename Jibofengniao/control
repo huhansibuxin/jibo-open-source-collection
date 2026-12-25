@@ -1,0 +1,10 @@
+Package: local.jibo.fengniao.overspeed
+Name: 蜂鸟超速屏蔽
+Version: 0.1.7
+Architecture: iphoneos-arm
+Description: 屏蔽蜂鸟众包（饿了么骑手端）的 GPS 超速判定与上报。三层拦截：定位速度归零 / 判定信号断开 / 上报请求拦截。iOS 15.0–17.3.1，rootless / roothide 双引擎。
+Maintainer: 季伯腾
+Author: 季伯腾
+Section: Tweaks
+Depends: firmware (>= 15.0), firmware (<< 18.0), preferenceloader
+Conflicts: local.jibo.fengniao.overspeed.rootless, local.jibo.fengniao.overspeed.roothide

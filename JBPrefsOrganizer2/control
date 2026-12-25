@@ -1,0 +1,12 @@
+Package: com.jiboteng.prefsorganizer
+Name: 季伯归类
+Architecture: iphoneos-arm
+Description: 设置收纳：把已安装插件的设置入口全部收进「季伯归类」一页，列表可拖动排序并自动保存。iOS 15.0–17.3.1，rootless / roothide 通用。
+Homepage: https://github.com/kulinichx/PreferenceOrganizer2-RH
+Author: 季伯腾
+Maintainer: 季伯腾
+Section: Tweaks
+Depends: mobilesubstrate | ellekit, preferenceloader, firmware (>= 15.0)
+Conflicts: net.angelxwind.preferenceorganizer2, com.kulinichx.preferenceorganizer2rh, com.phillipt.noappsettings, jp.r-plus.cloaky, me.qusic.preferenceorganizer, com.sull.preferenceorganizer, com.sull.preferenceorganizer2, com.sull.preferenceorganizer7
+Replaces: net.angelxwind.preferenceorganizer2
+Version: 1.5.0-test

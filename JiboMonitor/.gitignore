@@ -1,0 +1,8 @@
+packages/
+.theos/
+obj/
+*.deb
+dist/
+out/
+build-*.log
+JiboMonitor/AppIcon*.png

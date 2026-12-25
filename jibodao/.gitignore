@@ -1,0 +1,4 @@
+packages/
+build/
+*.deb
+.DS_Store

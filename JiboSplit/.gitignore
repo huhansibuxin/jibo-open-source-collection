@@ -1,0 +1,6 @@
+.theos/
+.build-prefs/
+.build-fat/
+packages/
+out/
+*.deb

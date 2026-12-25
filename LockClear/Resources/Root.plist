@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>title</key>
+    <string>季伯一键清通知</string>
+    <key>items</key>
+    <array>
+        <dict>
+            <key>cell</key><string>PSGroupCell</string>
+            <key>label</key><string>锁屏快捷按钮</string>
+            <key>footerText</key><string>轻点锁屏底部快捷按钮，一次清除系统允许清除的通知。不会删除微信、短信等 App 内的聊天内容。</string>
+        </dict>
+        <dict>
+            <key>cell</key><string>PSSwitchCell</string>
+            <key>label</key><string>启用一键清通知</string>
+            <key>key</key><string>LCEnabled</string>
+            <key>default</key><true/>
+            <key>defaults</key><string>com.jiboteng.lockclear</string>
+            <key>PostNotification</key><string>com.jiboteng.lockclear/ReloadPrefs</string>
+        </dict>
+        <dict>
+            <key>cell</key><string>PSLinkListCell</string>
+            <key>label</key><string>替换位置</string>
+            <key>key</key><string>LCPosition</string>
+            <key>default</key><integer>2</integer>
+            <key>defaults</key><string>com.jiboteng.lockclear</string>
+            <key>PostNotification</key><string>com.jiboteng.lockclear/ReloadPrefs</string>
+            <key>detail</key><string>PSListItemsController</string>
+            <key>validValues</key><array><integer>0</integer><integer>1</integer><integer>2</integer></array>
+            <key>validTitles</key><array><string>手电筒位置（左侧）</string><string>相机位置（右侧）</string><string>左右两侧（默认）</string></array>
+        </dict>
+        <dict>
+            <key>cell</key><string>PSGroupCell</string>
+            <key>label</key><string>触感反馈</string>
+            <key>footerText</key><string>关闭插件后会恢复系统原有的手电筒和相机快捷按钮。</string>
+        </dict>
+        <dict>
+            <key>cell</key><string>PSSwitchCell</string>
+            <key>label</key><string>轻点时提供触感反馈</string>
+            <key>key</key><string>LCHaptic</string>
+            <key>default</key><true/>
+            <key>defaults</key><string>com.jiboteng.lockclear</string>
+            <key>PostNotification</key><string>com.jiboteng.lockclear/ReloadPrefs</string>
+        </dict>
+        <dict>
+            <key>cell</key><string>PSGroupCell</string>
+            <key>label</key><string>支持与交流</string>
+            <key>footerText</key><string>感谢使用季伯腾制作的季伯一键清通知。</string>
+        </dict>
+        <dict>
+            <key>cell</key><string>PSButtonCell</string>
+            <key>label</key><string>加入 QQ 群 · 934601686</string>
+            <key>action</key><string>joinQQGroup</string>
+        </dict>
+        <dict>
+            <key>cell</key><string>PSButtonCell</string>
+            <key>label</key><string>赞助一下（喝杯饮料）</string>
+            <key>action</key><string>showSponsor</string>
+        </dict>
+        <dict>
+            <key>cell</key><string>PSGroupCell</string>
+            <key>footerText</key><string>季伯腾 · 季伯一键清通知 1.1.0 Beta 2
+iOS 15.0 – 17.3.1</string>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -1,0 +1,55 @@
+{
+  "result": "PASS",
+  "controls": [
+    {
+      "binary": "battery",
+      "case": "fat subtype changed to old ABI",
+      "rejected": true,
+      "reason": "native subtype"
+    },
+    {
+      "binary": "battery",
+      "case": "TEXT code bit changed",
+      "rejected": true,
+      "reason": "signed code page"
+    },
+    {
+      "binary": "battery",
+      "case": "signed page hash changed",
+      "rejected": true,
+      "reason": "signed code page"
+    },
+    {
+      "binary": "battery",
+      "case": "execSegLimit zero",
+      "rejected": true,
+      "reason": "nonzero executable segment limit"
+    },
+    {
+      "binary": "support_actions",
+      "case": "fat subtype changed to old ABI",
+      "rejected": true,
+      "reason": "native subtype"
+    },
+    {
+      "binary": "support_actions",
+      "case": "TEXT code bit changed",
+      "rejected": true,
+      "reason": "signed code page"
+    },
+    {
+      "binary": "support_actions",
+      "case": "signed page hash changed",
+      "rejected": true,
+      "reason": "signed code page"
+    },
+    {
+      "binary": "support_actions",
+      "case": "execSegLimit zero",
+      "rejected": true,
+      "reason": "nonzero executable segment limit"
+    }
+  ],
+  "verifier_sha256": "82d693fb5691d0685ba661c3d697633b02b6333567d83961b48cfa036956b736",
+  "runtime_tested": false
+}

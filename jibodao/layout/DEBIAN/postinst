@@ -1,0 +1,15 @@
+#!/bin/sh
+# 刷新设置缓存；不自动注销，需手动注销
+killall -9 Preferences 2>/dev/null || true
+
+# roothide 兼容：把注入文件同时放进各加载器会扫描的目录
+SRC=/Library/MobileSubstrate/DynamicLibraries
+for D in /var/jb/Library/MobileSubstrate/DynamicLibraries /Library/TweakInject /var/jb/Library/TweakInject; do
+  if [ -d "$D" ] && [ -f "$SRC/JiBoDao.dylib" ]; then
+    cp -f "$SRC/JiBoDao.dylib" "$D/JiBoDao.dylib" 2>/dev/null || true
+    cp -f "$SRC/JiBoDao.plist" "$D/JiBoDao.plist" 2>/dev/null || true
+    chown 0:0 "$D/JiBoDao.dylib" "$D/JiBoDao.plist" 2>/dev/null || true
+    chmod 644 "$D/JiBoDao.dylib" "$D/JiBoDao.plist" 2>/dev/null || true
+  fi
+done
+exit 0

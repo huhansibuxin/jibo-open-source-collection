@@ -1,0 +1,24 @@
+{
+  "source_sha256": "b08853ab2aa7960167653ca6884449bf7356294dd5a58ace415daaa2c1ba22c9",
+  "template_sha256": "ae1ebcffe258be80720b65f02dbd64a6bffcf9f6cfab01f3dc7e3b1c21a92e01",
+  "template_dimensions": [
+    688,
+    688
+  ],
+  "central_cell_text_rect": [
+    0.22,
+    0.445,
+    0.56,
+    0.11
+  ],
+  "central_cell_center": [
+    0.5,
+    0.5
+  ],
+  "position_reference_sha256": "4ba72da196a811c6359f02873db3f2a2bf5d8596d5e1ac86c7844577cc6962eb",
+  "ink_coverage_fraction": 0.029793,
+  "text_region_max_alpha": 255,
+  "source_artwork_preserved": true,
+  "white_background_removed": true,
+  "runtime_tested": false
+}

@@ -1,0 +1,75 @@
+{
+  "version": "0.1.4",
+  "observed_crashes": [
+    {
+      "timestamp": "2026-12-03T11:37:02+08:00",
+      "process": "com.apple.Preferences",
+      "os": "iOS 16.5 (20F66)",
+      "exception": "EXC_BAD_ACCESS / SIGBUS",
+      "faulting_frame": "-[__NSCFString isEqualToString:] + 156",
+      "caller_frame": "JBSupportLoad + 104",
+      "loaded_support_uuid": "E11B4339-E4D2-327A-A2EB-3FFDD73A847A",
+      "conclusion": "The older support dylib crashed during constructor-time bundle-ID filtering; the action handler was not reached."
+    },
+    {
+      "timestamp": "2026-12-03T14:59:39+08:00",
+      "process": "com.apple.Preferences",
+      "os": "iOS 16.5 (20F66)",
+      "exception": "EXC_BAD_ACCESS / SIGBUS",
+      "caller_frame": "JBSSponsorAction + 388",
+      "faulting_frame": "-[NSPathStore2 stringByAppendingPathComponent:] + 96",
+      "loaded_support_uuid": "CD063C3E-F742-3FEF-BBB3-50F8D49D2E23",
+      "conclusion": "The 0.1.3 support action reached QR-path construction and faulted in NSString path-appending code. This correlation does not by itself prove a single underlying dyld/runtime cause."
+    }
+  ],
+  "remediation": {
+    "version": "0.1.4",
+    "changes": [
+      "Keep the constructor C-only and defer registration to the main queue.",
+      "Construct the QR file path with bounded C string operations, then explicitly convert UTF-8 to NSString.",
+      "Register distinct jbBattery014Sponsor: and jbBattery014QQ: selectors, and regenerate the PreferenceLoader page to match.",
+      "Build and package the Preferences-only support dylib alongside the SpringBoard battery dylib.",
+      "Use the Apple arm64/arm64e target triples and ld64 architecture modes; no Mach-O subtype relabeling."
+    ],
+    "support_scope": "Preferences-only action handlers; no custom compile-time Objective-C controller class"
+  },
+  "build": {
+    "toolchain": "Apple clang 17, Apple ld64, ldid, llvm-lipo; cached Linux/iSH wrappers",
+    "sdk": "iOS SDK 16.4",
+    "minimum_ios": "15.0",
+    "architecture_subtypes": {
+      "arm64": "0x00000000",
+      "arm64e": "0x80000002"
+    },
+    "architecture_relabeling": false,
+    "rootless": {
+      "file": "季伯电池图标_0.1.4_rootless无根测试版.deb",
+      "bytes": 181344,
+      "sha256": "1ad87c1bef1db2e8130d86488ff8dbda2577a9e6bd04471e575af9bc780d05e",
+      "debian_architecture": "iphoneos-arm64"
+    },
+    "roothide": {
+      "file": "季伯电池图标_0.1.4_roothde隐根测试版.deb",
+      "bytes": 181294,
+      "sha256": "fba5da8dc283974a2e339218274578617556119b6899a203d3dd0c78e0a37441",
+      "debian_architecture": "iphoneos-arm64e"
+    }
+  },
+  "static_validation": {
+    "result": "STATIC_PASS",
+    "checks": 914,
+    "architectures_checked": 8,
+    "code_pages_checked": 164,
+    "tamper_controls_rejected": 8,
+    "normal_geometry_assertions": 1000164,
+    "ubsan_geometry_assertions": 1000164,
+    "runtime_tested": false,
+    "independent_final_signoff": false
+  },
+  "known_boundaries": [
+    "No installation, injection, respring, Preferences button click, status-bar touch, or iOS runtime test was performed.",
+    "The path-construction change bypasses the faulting call site; successful device behavior remains unverified.",
+    "The source audit identified a legacy integer-return getter ABI/sign-extension risk in JBTweak.m; it predates this release and may affect charging-state interpretation, but static review did not establish a deterministic crash."
+  ],
+  "scope": "STATIC_PACKAGE_AND_SOURCE_SNAPSHOT_ONLY"
+}

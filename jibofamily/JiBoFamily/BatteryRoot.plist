@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>左侧双圆头、绿色电量。描边跟随原生状态栏前景色：浅色底黑边，深色底白边。</string>
+			<key>label</key>
+			<string>季伯电池图标 · 1.1.1</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>local.jibo.batteryicon/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>local.jibo.batteryicon</string>
+			<key>key</key>
+			<string>Enabled</string>
+			<key>label</key>
+			<string>启用图标</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>只替换状态栏电池，不改信号或真实电量。充电时图标内出现闪电，整颗电池在状态栏上前后来回晃动；显示 100% 时停止晃动、闪电保留。描边随浅深色适配。不充电时图形内只显示放大一号的百分比；充电时左侧闪电呼吸闪烁、后面带百分比，整颗电池前后晃。长按电池，在电池下方弹出大号当前真实电量，3 秒后自动收起，也可点按关闭。</string>
+			<key>label</key>
+			<string>显示方式</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>感谢支持季伯电池图标的持续维护。点击下方查看微信赞助二维码；也可通过 QQ 交流群反馈问题。</string>
+			<key>label</key>
+			<string>赞助一下（喝杯饮料）</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>jbBattery014Sponsor:</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>查看微信赞助码</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>jbBattery014QQ:</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>加入 QQ交流群 · 934601686</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>诊断用：开启后每次 SpringBoard 重载会在主屏顶部显示 3 秒横幅，确认插件是否被注入。平时请关闭。</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>local.jibo.batteryicon/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>local.jibo.batteryicon</string>
+			<key>key</key>
+			<string>DiagBanner</string>
+			<key>label</key>
+			<string>启动自检提示(诊断)</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>季伯电池图标</string>
+</dict>
+</plist>

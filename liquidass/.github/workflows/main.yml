@@ -1,0 +1,114 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scheme:
+        description: "打包方案"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - rootless
+          - roothide
+          - rootful
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      DEVICE_TARGET: "iphone:clang:16.5:15.0"
+      SCHEME_INPUT: ${{ github.event.inputs.scheme }}
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: setup theos
+        uses: actions/checkout@v4
+        with:
+          repository: roothide/theos
+          path: theos
+          submodules: recursive
+
+      - name: cache sdks
+        id: cache-sdks
+        uses: actions/cache@v4
+        with:
+          path: theos/sdks
+          key: theos-sdks-16.5
+
+      - name: download sdks
+        if: steps.cache-sdks.outputs.cache-hit != 'true'
+        run: |
+          # 直接用 git clone，避免 macOS 自带 unzip 解 SDK 内符号链接时报
+          # "symlink error: Permission denied" 导致整个 job 退出
+          rm -rf theos/sdks
+          git clone --depth 1 https://github.com/theos/sdks.git theos/sdks
+          rm -rf theos/sdks/.git
+          ls theos/sdks | head -20
+
+      - name: install deps
+        run: |
+          brew install ldid make
+          echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
+
+      # 单个 macOS job 内顺序出双包：矩阵第二个 job 常被取消，串行更稳
+      - name: build packages
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^Version: //p' control | head -n 1)"
+          mkdir -p out
+          run_scheme() {
+            scheme="$1"
+            case "$scheme" in
+              rootless) suffix="无根" ;;
+              roothide) suffix="隐根" ;;
+              *) suffix="有根" ;;
+            esac
+            echo "=== building $scheme ==="
+            make clean >/dev/null 2>&1 || true
+            rm -rf packages
+            make package \
+              ARCHS="arm64 arm64e" \
+              TARGET="$DEVICE_TARGET" \
+              FINALPACKAGE=1 \
+              THEOS_PACKAGE_SCHEME="$scheme"
+            DEB="$(ls packages/*.deb | head -n 1)"
+            cp "$DEB" "out/季伯液态-${VERSION}-${suffix}.deb"
+          }
+          if [ "${SCHEME_INPUT:-all}" = "all" ] || [ -z "${SCHEME_INPUT:-}" ]; then
+            run_scheme rootless
+            run_scheme roothide
+          else
+            run_scheme "$SCHEME_INPUT"
+          fi
+          ls -la out
+
+      - name: upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: out/*.deb
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
+    steps:
+      - name: download packages
+        uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: out
+      - name: show
+        run: ls -la out

@@ -1,0 +1,144 @@
+name: Build JiboMonitor
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  COMPRESS: gzip
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select Xcode 16.4
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          xcodebuild -version | head -2
+
+      - name: Install Theos (main + roothide)
+        run: |
+          set +e
+          git clone -q --depth 1 https://github.com/theos/theos.git "$GITHUB_WORKSPACE/theos"
+          git -C "$GITHUB_WORKSPACE/theos" submodule -q update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates 2>/dev/null
+          git clone -q --depth 1 https://github.com/roothide/theos.git "$GITHUB_WORKSPACE/theos-rh"
+          git -C "$GITHUB_WORKSPACE/theos-rh" submodule -q update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates 2>/dev/null
+          echo "THEOS=$GITHUB_WORKSPACE/theos" >> $GITHUB_ENV
+          echo "THEOS_RH=$GITHUB_WORKSPACE/theos-rh" >> $GITHUB_ENV
+          echo "$GITHUB_WORKSPACE/theos/bin" >> $GITHUB_PATH
+          echo "theos ready"
+
+      - name: Link SDK
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          for R in "$GITHUB_WORKSPACE/theos" "$GITHUB_WORKSPACE/theos-rh"; do
+            mkdir -p "$R/sdks"
+            ln -sfn "$SDK" "$R/sdks/iPhoneOS${VER}.sdk"
+          done
+          echo "SDK iPhoneOS${VER} linked"
+
+      - name: Install ldid
+        run: |
+          mkdir -p "$HOME/bin"; echo "$HOME/bin" >> $GITHUB_PATH
+          curl -sfL --retry 3 -o /tmp/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64
+          chmod +x /tmp/ldid; mv /tmp/ldid "$HOME/bin/ldid"
+
+      - name: Apply payload
+        run: |
+          set +e
+          python3 tools/apply_payload.py
+          RC=$?
+          echo "apply_payload RC=$RC"
+          if [ $RC -ne 0 ]; then echo "::error::载荷还原/校验失败"; exit 1; fi
+
+      - name: Fix maintainer script permissions
+        run: |
+          # dpkg 要求维护脚本权限 0555–0775；载荷/检出常把它落成 0644
+          chmod 0755 layout/DEBIAN/postinst
+          ls -l layout/DEBIAN/
+
+      - name: Generate icons
+        run: python3 tools/mkicon.py 2>&1 | tail -1
+
+      - name: Patch source
+        run: |
+          set +e
+          python3 tools/patch_all.py
+          git config user.email "ci@jibo.local"; git config user.name "jibo-ci"
+          git add Makefile JiboMonitor include tools jmctl layout .github 2>/dev/null
+          git commit -q -m "ci: apply idempotent compile patches" || true
+          git push -q origin HEAD:main || true
+
+      - name: Precheck (schema + regression)
+        run: |
+          set +e
+          sh tools/precheck.sh
+          RC=$?
+          echo "precheck RC=$RC"
+          if [ $RC -ne 0 ]; then echo "::error::预检失败"; exit 1; fi
+
+      - name: Build rootless
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          set +e
+          make clean > /dev/null 2>&1
+          make THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-rootless.log 2>&1
+          echo "make RC=$?"
+          echo "===== ERRORS ====="
+          grep -nE "error:|fatal error|undefined symbol|No such file|cannot find|ERROR:" build-rootless.log | head -40
+          echo "===== TAIL ====="
+          tail -8 build-rootless.log
+          ls -la packages 2>/dev/null
+          echo "===== 失败即中止 ====="
+          ls packages/*.deb >/dev/null 2>&1 || { echo "::error::rootless 未产出 deb"; exit 1; }
+
+      - name: Collect rootless
+        run: python3 tools/collect_deb.py rootless
+
+      - name: Build roothide
+        env:
+          THEOS: ${{ github.workspace }}/theos-rh
+        run: |
+          set +e
+          rm -rf .theos packages
+          chmod 0755 layout/DEBIAN/postinst
+          make clean > /dev/null 2>&1
+          make THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-roothide.log 2>&1
+          echo "make RC=$?"
+          echo "===== ERRORS ====="
+          grep -nE "error:|fatal error|undefined symbol|No such file|cannot find|ERROR:" build-roothide.log | head -40
+          echo "===== TAIL ====="
+          tail -8 build-roothide.log
+          ls -la packages 2>/dev/null
+          ls packages/*.deb >/dev/null 2>&1 || { echo "::error::roothide 未产出 deb"; exit 1; }
+
+      - name: Collect roothide
+        run: python3 tools/collect_deb.py roothide
+
+      - name: Checksums
+        run: |
+          set +e
+          cd dist && shasum -a 256 *.deb | tee SHA256SUMS.txt
+          ls -la
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiboMonitor-1.0.3
+          path: |
+            dist/
+            build-rootless.log
+            build-roothide.log
+          retention-days: 30

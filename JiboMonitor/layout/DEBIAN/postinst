@@ -1,0 +1,25 @@
+#!/bin/sh
+# 季伯监控 安装后处理：设置助手权限 + 刷新应用图标缓存
+set -e
+
+JB=""
+if [ -d /var/jb ]; then JB="/var/jb"; fi
+
+HELPER="$JB/usr/bin/jibo-jmctl"
+APP="$JB/Applications/JiboMonitor.app"
+
+# 助手需要 root 才能读全进程能耗与结束进程
+if [ -f "$HELPER" ]; then
+  chown root:wheel "$HELPER" 2>/dev/null || chown 0:0 "$HELPER" 2>/dev/null || true
+  chmod 4755 "$HELPER" 2>/dev/null || chmod 755 "$HELPER" 2>/dev/null || true
+fi
+
+# uicache 在不同越狱里位置不同，逐个尝试
+for U in "$JB/usr/bin/uicache" /usr/bin/uicache "$JB/usr/bin/uicache-legacy" /usr/bin/uicache-legacy; do
+  if [ -x "$U" ]; then
+    "$U" -p "$APP" >/dev/null 2>&1 || "$U" -a >/dev/null 2>&1 || "$U" >/dev/null 2>&1 || true
+    break
+  fi
+done
+
+exit 0

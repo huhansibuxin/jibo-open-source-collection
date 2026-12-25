@@ -1,0 +1,346 @@
+name: Build JiboDeb
+
+# 用 macOS runner 上真实的 iOS SDK 编译 SwiftUI App。
+#
+# 关键：swiftc 在 CI 上用的是 ld64.lld 后端，它会写出畸形的 dyld 结构
+# （chained fixups 与 exports trie 抢同一块数据），必须用 tools/fix_macho.py 修。
+#
+# 顺序：编译 → 修 Mach-O（改 header）→ ldid 签名（重算页哈希）→ 打 deb
+# 反过来的话，ldid 之后又改 header，页哈希就废了。
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  APP_VERSION: "1.0.0"
+  APP_NAME: JiboDeb
+
+jobs:
+  build:
+    name: build-${{ matrix.scheme }}
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scheme: rootless
+            arch: iphoneos-arm64
+            prefix: var/jb
+          - scheme: roothide
+            arch: iphoneos-arm64e
+            prefix: ""
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 环境信息
+        run: |
+          xcodebuild -version
+          echo "SDKVER=$(xcrun --sdk iphoneos --show-sdk-version)" >> $GITHUB_ENV
+          echo "python: $(python3 --version)"
+
+      - name: 源码清单检查
+        run: |
+          set -euo pipefail
+          for f in JiboDeb/JiboDebApp.swift JiboDeb/ContentView.swift \
+                   JiboDeb/DebBuilder.swift JiboDeb/MD5.swift JiboDeb/Gzip.swift \
+                   JiboDeb/Info.plist JiboDeb/JiboDeb.entitlements \
+                   tools/gen_icon.py tools/fix_macho.py control; do
+            test -f "$f" || { echo "缺文件: $f"; exit 1; }
+          done
+          grep -q 'UIApplicationSceneManifest' JiboDeb/Info.plist || exit 1
+          grep -q 'CFBundleSupportedPlatforms' JiboDeb/Info.plist || exit 1
+          echo "源码与 plist 检查通过"
+
+      # 注意：这里绝不能因为 ldid 装不上就 fail。
+      # 越狱环境用 ad-hoc 签名（codesign -s -）也能跑，ldid 只是能嵌 entitlements。
+      - name: 安装依赖
+        run: |
+          set +e
+          python3 -m pip install --upgrade pip >/dev/null 2>&1
+          python3 -m pip install numpy pillow 2>&1 | tail -3
+          python3 -c "import numpy, PIL; print('numpy', numpy.__version__, 'pillow', PIL.__version__)"
+          echo "--- 尝试安装 ldid ---"
+          brew install ldid 2>&1 | tail -5
+          if command -v ldid >/dev/null 2>&1; then
+            echo "LDID_OK=1" >> $GITHUB_ENV
+            echo "ldid 已安装: $(which ldid)"
+          else
+            echo "LDID_OK=0" >> $GITHUB_ENV
+            echo "ldid 不可用，将退到 codesign ad-hoc 签名"
+          fi
+          echo "--- 尝试安装 dpkg ---"
+          brew install dpkg 2>&1 | tail -3 || true
+          command -v dpkg-deb || echo "dpkg-deb 也不可用"
+          exit 0
+
+      - name: 生成图标
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/icons"
+          python3 tools/gen_icon.py --out "$RUNNER_TEMP/icons"
+          ls "$RUNNER_TEMP/icons"
+
+      - name: 构造 .app 目录
+        run: |
+          set -euo pipefail
+          APPDIR="$RUNNER_TEMP/$APP_NAME.app"
+          rm -rf "$APPDIR" && mkdir -p "$APPDIR"
+          cp "$RUNNER_TEMP/icons/"*.png "$APPDIR/"
+          cp JiboDeb/Info.plist "$APPDIR/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$APPDIR/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1" "$APPDIR/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :DTSDKName iphoneos$SDKVER" "$APPDIR/Info.plist" 2>/dev/null || true
+          printf 'APPL????' > "$APPDIR/PkgInfo"
+          echo "APPDIR=$APPDIR" >> $GITHUB_ENV
+
+      - name: swiftc 编译
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos swiftc \
+            -target arm64-apple-ios15.0 -sdk "$SDK" \
+            -parse-as-library -O -whole-module-optimization \
+            -module-name "$APP_NAME" \
+            -framework SwiftUI -framework UIKit -framework Foundation -lz \
+            -o "$APPDIR/$APP_NAME" \
+            JiboDeb/JiboDebApp.swift JiboDeb/ContentView.swift \
+            JiboDeb/DebBuilder.swift JiboDeb/MD5.swift JiboDeb/Gzip.swift
+          echo "=== 编译成功 ==="
+          file "$APPDIR/$APP_NAME"
+          ls -l "$APPDIR/$APP_NAME"
+
+      - name: 诊断编译产物
+        run: |
+          python3 - "$APPDIR/$APP_NAME" <<'PY'
+          import struct, sys
+          d = open(sys.argv[1], "rb").read()
+          n = struct.unpack("<I", d[16:20])[0]
+          names = {0x19:"SEGMENT_64",0x2:"SYMTAB",0xB:"DYSYMTAB",0xC:"LOAD_DYLIB",
+                   0x1D:"CODE_SIG",0x2C:"ENCRYPTION",0xE:"LOAD_DYLINKER",0x1B:"UUID",
+                   0x32:"BUILD_VERSION",0x26:"FUNC_STARTS",0x29:"DATA_IN_CODE",
+                   0x80000022:"MAIN",0x80000033:"FIXUPS",0x80000034:"EXPORTS_TRIE",
+                   0x80000028:"DYLD_INFO_ONLY"}
+          off = 32
+          print(f"文件 {len(d)} 字节，ncmds={n}")
+          for i in range(n):
+              c, s = struct.unpack("<II", d[off:off+8])
+              extra = ""
+              if c == 0x19:
+                  extra = " " + d[off+8:off+24].split(b"\0")[0].decode()
+              if c in (0x80000033, 0x80000034):
+                  do, ds = struct.unpack("<II", d[off+8:off+16])
+                  extra = f" off={do} size={ds}"
+              if c == 0x80000028:
+                  v = struct.unpack("<IIIIIIIIII", d[off+8:off+48])
+                  extra = f" rebase=({v[0]},{v[1]}) bind=({v[2]},{v[3]}) lazy=({v[4]},{v[5]}) export=({v[8]},{v[9]})"
+              if c == 0x80000022:
+                  extra = f" entryoff={struct.unpack('<Q', d[off+8:off+16])[0]:#x}"
+              print(f"  {i:2d} {names.get(c, hex(c)):<16} size={s:<4}{extra}")
+              off += s
+          PY
+
+      - name: 修 Mach-O（必须在签名之前）
+        run: |
+          set -euo pipefail
+          BIN="$APPDIR/$APP_NAME"
+          python3 tools/fix_macho.py --check "$BIN" || true
+          python3 tools/fix_macho.py "$BIN"
+          python3 - "$BIN" <<'PY'
+          import struct, sys
+          d = open(sys.argv[1], "rb").read()
+          n = struct.unpack("<I", d[16:20])[0]
+          off = 32
+          st = dict(main=False, fixups=False, exports=False, dylib=0)
+          for _ in range(n):
+              c, s = struct.unpack("<II", d[off:off+8])
+              if c == 0x80000022: st["main"] = True
+              if c == 0x80000033: st["fixups"] = True
+              if c == 0x80000034: st["exports"] = True
+              if c == 0xC: st["dylib"] += 1
+              off += s
+          print("状态:", st)
+          assert st["main"], "缺 LC_MAIN"
+          assert st["fixups"], "缺 FIXUPS"
+          assert st["dylib"] > 0, "没有 LOAD_DYLIB"
+          print("结构 OK")
+          PY
+
+      # 关键：这一步全程 set +e，任何失败都只警告不中断
+      - name: 签名（ldid 优先，失败退 codesign ad-hoc）
+        run: |
+          set +e
+          BIN="$APPDIR/$APP_NAME"
+          ENT="JiboDeb/JiboDeb.entitlements"
+
+          echo "=== 签名前状态 ==="
+          python3 - "$BIN" <<'PY'
+          import struct, sys
+          d = open(sys.argv[1], "rb").read()
+          n = struct.unpack("<I", d[16:20])[0]
+          off = 32
+          for _ in range(n):
+              c, s = struct.unpack("<II", d[off:off+8])
+              if c == 0x1D:
+                  print("已有 LC_CODE_SIGNATURE:", struct.unpack("<II", d[off+8:off+16]))
+              off += s
+          print("(无输出=签名前本来没有 LC_CODE_SIGNATURE)")
+          PY
+
+          if [ "${LDID_OK:-0}" = "1" ]; then
+            echo "=== 用 ldid 带 entitlements 签名 ==="
+            ldid -S"$ENT" "$BIN"
+            echo "ldid rc=$?"
+            if [ ! -s "$BIN" ]; then
+              echo "!! ldid 把文件写坏了"
+            fi
+          else
+            echo "=== ldid 不可用，先试 codesign ad-hoc ==="
+            codesign --force --sign - --timestamp=none "$BIN"
+            echo "codesign rc=$?"
+          fi
+
+          echo "=== 签名后检查 ==="
+          python3 - "$BIN" <<'PY'
+          import struct, sys
+          d = open(sys.argv[1], "rb").read()
+          n = struct.unpack("<I", d[16:20])[0]
+          off = 32
+          sig = None
+          main = fixups = False
+          for _ in range(n):
+              c, s = struct.unpack("<II", d[off:off+8])
+              if c == 0x1D: sig = struct.unpack("<II", d[off+8:off+16])
+              if c == 0x80000022: main = True
+              if c == 0x80000033: fixups = True
+              off += s
+          print(f"LC_MAIN={main} FIXUPS={fixups} CODESIG={sig}")
+          if sig is None:
+              print("警告：没有 LC_CODE_SIGNATURE（越狱环境通常能跑，但功能受限）")
+          else:
+              so, ss = sig
+              b = d[so:so+ss]
+              magic, ln, cnt = struct.unpack("<III", b[:12])
+              has_ent = False
+              for k in range(cnt):
+                  slot, boff = struct.unpack("<II", b[12+8*k:12+8*k+8])
+                  if slot == 5 and b"platform-application" in b[boff:boff+4000]:
+                      has_ent = True
+              print(f"SuperBlob magic={magic:#x} len={ln} blobs={cnt} entitlements={has_ent}")
+          PY
+          echo "=== 签名步骤结束（不因失败中断）==="
+          exit 0
+
+      - name: 打 deb
+        env:
+          PFX: ${{ matrix.prefix }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/stage"
+          rm -rf "$STAGE" && mkdir -p "$STAGE/DEBIAN"
+          if [ -n "${PFX:-}" ]; then DEST="$STAGE/$PFX/Applications"; else DEST="$STAGE/Applications"; fi
+          mkdir -p "$DEST"
+          cp -R "$APPDIR" "$DEST/"
+          sed -e "s|^Architecture:.*|Architecture: $ARCH|" \
+              -e "s|^Version:.*|Version: $APP_VERSION|" \
+              control > "$STAGE/DEBIAN/control"
+          [ -n "$(tail -c 1 "$STAGE/DEBIAN/control")" ] && printf '\n' >> "$STAGE/DEBIAN/control"
+          cp layout/DEBIAN/postinst "$STAGE/DEBIAN/postinst"
+          cp layout/DEBIAN/prerm    "$STAGE/DEBIAN/prerm"
+          chmod 0755 "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/prerm"
+          find "$STAGE" -type d -exec chmod 755 {} +
+          find "$STAGE" -type f -exec chmod 644 {} +
+          chmod 755 "$DEST/$APP_NAME.app/$APP_NAME"
+          OUT="$APP_NAME-${APP_VERSION}-${{ matrix.scheme }}.deb"
+
+          if command -v dpkg-deb >/dev/null 2>&1; then
+            dpkg-deb --root-owner-group -Z gzip -b "$STAGE" "$OUT"
+          else
+            echo "!! 没有 dpkg-deb，用 ar + tar 手搓"
+            ( cd "$STAGE/DEBIAN" && tar -czf "$RUNNER_TEMP/control.tar.gz" . )
+            ( cd "$STAGE" && tar -czf "$RUNNER_TEMP/data.tar.gz" \
+                $(cd "$STAGE" && find . -mindepth 1 -not -path './DEBIAN*' | sed 's|^\./||') )
+            printf '2.0\n' > "$RUNNER_TEMP/debian-binary"
+            ( cd "$RUNNER_TEMP" && ar rc "$OUT" debian-binary control.tar.gz data.tar.gz )
+          fi
+
+          ls -lh "$OUT"
+          dpkg-deb -I "$OUT" 2>/dev/null || echo "(dpkg-deb -I 不可用)"
+          shasum -a 256 "$OUT" | tee "$OUT.sha256"
+          echo "OUTFILE=$OUT" >> $GITHUB_ENV
+
+      - name: 产物门禁
+        env:
+          ARCH: ${{ matrix.arch }}
+          PFX: ${{ matrix.prefix }}
+        run: |
+          python3 - "$OUTFILE" "$ARCH" "$PFX" <<'PY'
+          import sys, io, gzip, tarfile, struct
+          from pathlib import Path
+          deb, arch, pfx = sys.argv[1], sys.argv[2], sys.argv[3]
+          raw = Path(deb).read_bytes()
+          assert raw[:8] == b"!<arch>\n", "ar magic 不对"
+          p, members = 8, {}
+          while p + 60 <= len(raw):
+              h = raw[p:p+60]
+              nm = h[:16].decode().strip()
+              sz = int(h[48:58].decode().strip())
+              members[nm] = raw[p+60:p+60+sz]
+              p += 60 + sz + (sz & 1)
+          print("ar 成员:", list(members))
+          def untar(blob, key):
+              if key.endswith(".gz"): blob = gzip.decompress(blob)
+              return tarfile.open(fileobj=io.BytesIO(blob))
+          ck = next(k for k in members if k.startswith("control.tar"))
+          with untar(members[ck], ck) as tf:
+              ctrl = tf.extractfile("./control").read().decode()
+          print("--- control ---"); print(ctrl.strip())
+          assert f"Architecture: {arch}" in ctrl, "架构不符"
+          dk = next(k for k in members if k.startswith("data.tar"))
+          with untar(members[dk], dk) as tf:
+              names = tf.getnames()
+              print(f"payload {len(names)} 项")
+              pre = (f"./{pfx}/Applications" if pfx else "./Applications")
+              binpath = pre + "/JiboDeb.app/JiboDeb"
+              plistpath = pre + "/JiboDeb.app/Info.plist"
+              assert binpath in names, f"缺 {binpath}"
+              assert plistpath in names, f"缺 {plistpath}"
+              body = tf.extractfile(binpath).read()
+              plist = tf.extractfile(plistpath).read()
+          assert body[:4] == struct.pack("<I", 0xFEEDFACF), "主程序不是 Mach-O"
+          assert b"UIApplicationSceneManifest" in plist, "plist 缺 Scene"
+          print(f"门禁全过：{len(body)} 字节主程序，{arch}，前缀 {pfx or '无'}")
+          PY
+
+      - name: 推送交付分支
+        if: always()
+        run: |
+          set +e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BR="build-${{ matrix.scheme }}-${GITHUB_RUN_ID}"
+          git switch -C "$BR"
+          [ -f "$OUTFILE" ] && git add -f "$OUTFILE" "$OUTFILE.sha256"
+          git commit -m "build(${{ matrix.scheme }}): JiboDeb $APP_VERSION"
+          git push origin "HEAD:$BR" --force
+          echo "分支: $BR"
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jibodeb-${{ matrix.scheme }}-${{ github.run_id }}
+          path: |
+            *.deb
+            *.sha256
+            ${{ runner.temp }}/JiboDeb.app/JiboDeb
+          if-no-files-found: warn

@@ -1,0 +1,11 @@
+Package: com.jiboteng.jibodao
+Name: 季伯岛
+Version: 1.0.43
+Architecture: iphoneos-arm
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader, firmware (>= 15.0)
+Maintainer: 季伯腾
+Author: 季伯腾
+Description: 只适合没有灵动岛（刘海屏）的机型：本插件自己画一条胶囊，用来补上灵动岛的位置，已有灵动岛的机型请用系统自带岛。
+ .
+ 有音乐播放或来消息时，在灵动岛下方弹出黑色胶囊：音乐显示专辑图、歌名与扫光歌词、节奏柱；消息显示 App 图标、标题与内容。音乐、消息各自开关，字体颜色可调，岛宽高滑块实时生效。

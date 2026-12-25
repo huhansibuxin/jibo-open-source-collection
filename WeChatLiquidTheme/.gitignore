@@ -1,0 +1,7 @@
+.theos/
+packages/
+out/
+*.deb
+*.o
+*.dylib
+*.a

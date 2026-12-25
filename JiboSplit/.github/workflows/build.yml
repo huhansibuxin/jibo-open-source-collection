@@ -1,0 +1,108 @@
+name: Build JiboSplit Deb
+
+# 为什么必须走 macOS：Preferences 进程只接受 arm64e，而 Linux 的 ld64-609 产出的 chained fixups
+# 指针格式是 DYLD_CHAINED_PTR_ARM64E(1)，真机 dyld 按 ARM64E_USERLAND24(12) 解码，
+# JBRootListController 的类数据指针被截成 32 位，readClass 直接 SIGBUS（Preferences 崩溃 0x105）。
+# Xcode 的 ld 默认出 USERLAND24，与已上机的季伯状态栏 1.0.48 一致。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jibosplit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build both schemes (rootless + roothide)
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '16.4'
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install ldid
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          # arm64 runner 上 Procursus 只有 x86_64 产物（要走 Rosetta），优先 brew；Intel 上仍用 Procursus 免 brew 卡索引
+          if [ "$(uname -m)" = "x86_64" ] && curl -fL --retry 3 --connect-timeout 20 -o "$RUNNER_TEMP/tools/ldid" \
+               https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64; then
+            chmod +x "$RUNNER_TEMP/tools/ldid"
+            echo "ldid: Procursus"
+          else
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ldid
+            echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          fi
+          echo "THEOS_IGNORE_PARALLEL_BUILDING_NOTICE=yes" >> "$HOME/.theosrc"
+
+      - name: Checkout roothide Theos
+        uses: actions/checkout@v4
+        with:
+          repository: roothide/theos
+          ref: d4826f4e54127cfe1de88103b69b92107591c05b
+          path: theos-roothide
+          submodules: recursive
+
+      - name: Install iOS SDK
+        shell: bash
+        env:
+          THEOS: ${{ github.workspace }}/theos-roothide
+        run: |
+          set -euo pipefail
+          mkdir -p "$THEOS/sdks"
+          if [ -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then exit 0; fi
+          curl -fL --retry 3 -o /tmp/iPhoneOS16.5.sdk.tar.xz \
+            https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz
+          tar -xJf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS/sdks"
+
+      - name: Build both packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          export THEOS="$GITHUB_WORKSPACE/theos-roothide"
+          export PATH="$THEOS/bin:$PATH"
+          VERSION="$(awk '/^Version:/{print $2; exit}' control)"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          for SCHEME in rootless roothide; do
+            echo "===== $SCHEME ====="
+            make clean >/dev/null 2>&1 || true
+            rm -rf packages
+            make package THEOS_PACKAGE_SCHEME="$SCHEME" THEOS_PACKAGE_DEBUG=0 FINALPACKAGE=1
+            SRC="$(find packages -maxdepth 1 -type f -name '*.deb' | head -n 1)"
+            test -n "$SRC"
+            mkdir -p "dist/$SCHEME"
+            cp "$SRC" "dist/$SCHEME/JiboSplit-${VERSION}-test-${SCHEME}.deb"
+          done
+          ls -l dist/rootless dist/roothide
+          dpkg-deb -c "dist/roothide/JiboSplit-${VERSION}-test-roothide.deb" | grep -E "PreferenceBundles|PreferenceLoader" || true
+
+      - name: 架构信息（仅记录，不判定成败）
+        shell: bash
+        run: |
+          d=$(mktemp -d)
+          dpkg-deb -x "dist/roothide/JiboSplit-${VERSION}-test-roothide.deb" "$d" || exit 0
+          lipo -info "$d/Library/PreferenceBundles/JiboSplit.bundle/JiboSplit" || true
+          lipo -info "$d/Library/MobileSubstrate/DynamicLibraries/JiboSplit.dylib" || true
+          exit 0
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiboSplit-debs
+          path: dist/*/*.deb
+
+      - name: Checksums
+        shell: bash
+        run: shasum -a 256 dist/*/*.deb

@@ -1,0 +1,10 @@
+#!/bin/sh
+# 卸载时同样两套前缀都试一遍，避免隐根环境下图标残留
+for APP in /var/jb/Applications/JiboCleaner.app /Applications/JiboCleaner.app; do
+    [ -d "$APP" ] || continue
+    if command -v uicache >/dev/null 2>&1; then
+        uicache -u "$APP" >/dev/null 2>&1 || true
+    fi
+    break
+done
+exit 0

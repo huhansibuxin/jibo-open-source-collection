@@ -1,0 +1,13 @@
+Package: local.jibo.trail
+Name: 季伯轨迹
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: 季伯轨迹 —— 在屏幕上为每根手指绘制圆点与轨迹连线，方便录屏演示与操作讲解。
+  填充 / 边框颜色、不透明度、圆点大小、边框宽度、圆角半径均可调节；
+  动画时长控制出现与淡出速度，抬起缩放控制松手时圆点放大的倍数；
+  适配 iOS 15.0 – 17.3.1，rootless / roothide 双引擎可选。
+Maintainer: 季伯腾
+Author: 季伯腾
+Section: Tweaks
+Depends: firmware (>= 15.0), firmware (<< 18.0), preferenceloader
+Conflicts: local.jibo.trail.rootless, local.jibo.trail.roothide

@@ -1,0 +1,10 @@
+Package: com.zaka.jibodancer
+Name: 季伯桌面舞者 JiboDancer
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: 程序化矢量人形跳舞桌面插件。四种舞风（律动 / 机器人 / 迪斯科 / 狂欢）、轻点跳跃、双击换舞、拖动定位、可选自动乱位；设置页可调尺寸、BPM、透明度。iOS 15.0-17.3.1，rootless 与 roothide 双方案。
+Maintainer: 季伯腾
+Author: 季伯腾
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader
+Tag: purpose::extension

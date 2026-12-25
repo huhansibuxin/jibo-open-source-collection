@@ -1,0 +1,10 @@
+{
+	entry = {
+		bundle = POPreferences;
+		cell = PSLinkCell;
+		detail = JBTweakFolderController;
+		icon = "icon.png";
+		isController = 1;
+		label = "季伯归类";
+	};
+}

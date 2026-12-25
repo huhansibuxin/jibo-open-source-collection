@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+# rootless 装在 /var/jb/Applications，roothide 没有 /var/jb 前缀（直接 /Applications），
+# 写死路径会让隐根环境注册不到图标，这里按实际存在的位置处理。
+for APP in /var/jb/Applications/JiboCleaner.app /Applications/JiboCleaner.app; do
+    [ -d "$APP" ] || continue
+    if command -v uicache >/dev/null 2>&1; then
+        uicache -p "$APP" >/dev/null 2>&1 || uicache -a >/dev/null 2>&1 || true
+    fi
+    break
+done
+exit 0

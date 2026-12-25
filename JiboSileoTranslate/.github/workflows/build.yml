@@ -1,0 +1,85 @@
+name: JiboSileoTranslate beta7 dual build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: jbsileo-beta7-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline Foundation and static tests
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 Tests/test_contract.py | tee dist/contract-tests.json
+          python3 Tests/test_beta7.py | tee dist/beta7-contract-tests.json
+          xcrun clang -fobjc-arc -Wall -Wextra -Werror -DJBS_SETTINGS_TESTING -framework Foundation -framework CoreFoundation Tests/test_settings.m Sources/JBSSettings.m -o /tmp/test-settings
+          /tmp/test-settings | tee dist/settings-tests.json
+          xcrun clang -fobjc-arc -fsanitize=undefined -fno-sanitize-recover=all -DJBS_SETTINGS_TESTING -framework Foundation -framework CoreFoundation Tests/test_settings.m Sources/JBSSettings.m -o /tmp/test-settings-u
+          /tmp/test-settings-u | tee dist/settings-ubsan.json
+          clang -std=c11 -Wall -Wextra -Werror Tests/test_platform.c -o /tmp/test-platform
+          /tmp/test-platform | tee dist/platform-tests.json
+          xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -DJBS_SETTINGS_TESTING -framework Foundation -framework CoreFoundation Tests/test_engine.m Engine/JBSTranslator.m Sources/JBSSettings.m -o /tmp/test-engine
+          /tmp/test-engine | tee dist/foundation-tests.json
+          xcrun clang -fobjc-arc -fblocks -fsanitize=undefined -fno-sanitize-recover=all -DJBS_SETTINGS_TESTING -framework Foundation -framework CoreFoundation Tests/test_engine.m Engine/JBSTranslator.m Sources/JBSSettings.m -o /tmp/test-engine-u
+          /tmp/test-engine-u | tee dist/foundation-ubsan.json
+      - name: Fixed Intel packaging tools
+        run: |
+          set -euo pipefail
+          bash scripts/install_intel_tools.sh 2>&1 | tee dist/packaging-tools.log
+      - name: Pinned RootHide Theos and Apple SDK
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          git init -q "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
+          git -C "$THEOS" fetch --depth=1 origin 8405d3154af9c452195823f3a486181af04819f2
+          git -C "$THEOS" checkout --detach FETCH_HEAD
+          test "$(git -C "$THEOS" rev-parse 'HEAD^{tree}')" = 29447d4c3d2dca0e1f7e1a6057e0308de51d7a29
+          git -C "$THEOS" submodule update --init --recursive --depth 1
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER"; git -C "$THEOS" rev-parse HEAD; } | tee dist/toolchain.txt
+          git -C "$THEOS" submodule status --recursive > dist/theos-submodules.txt
+      - name: Rootless package
+        run: |
+          set -euo pipefail
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 2>&1 | tee dist/rootless-build.log
+          python3 scripts/package_verify.py rootless 2>&1 | tee dist/rootless-verification.log
+      - name: RootHide package
+        run: |
+          set -euo pipefail
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 2>&1 | tee dist/roothide-build.log
+          python3 scripts/package_verify.py roothide 2>&1 | tee dist/roothide-verification.log
+      - name: Source and honest status
+        run: |
+          set -euo pipefail
+          git archive --format=zip HEAD > dist/JiboSileoTranslate_0.1.0-beta7_source.zip
+          cp README.md RESEARCH.md dist/
+          git rev-parse HEAD > dist/SOURCE_COMMIT
+          printf '%s\n' 'Experimental. No installation/injection or on-device UI test performed. iOS 15.0-17.3.1 / all models is a target, NOT validated compatibility. Requires a jailbreak/runtime capable of loading this tweak in Sileo. Providers: user-supplied Baidu Translate AppID/key, user-supplied OpenAI-compatible endpoint, MyMemory public API (IP quota).' > dist/STATUS.txt
+          (cd dist && shasum -a 256 *.deb *source.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: JiboSileoTranslate-beta7-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: warn

@@ -1,0 +1,10 @@
+Package: local.jibo.sensor
+Name: 季伯传感器
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: 按进程屏蔽 CoreMotion 陀螺仪/加速度计/磁力计/设备运动等公共接口。总开关 + 七项分控 + 设置页诊断。iOS 15.0–17.3.1，rootless / roothide 双引擎。
+Maintainer: 季伯腾
+Author: 季伯腾
+Section: Tweaks
+Depends: firmware (>= 15.0), firmware (<< 18.0), preferenceloader
+Conflicts: local.jibo.sensor.rootless, local.jibo.sensor.roothide

@@ -1,0 +1,9 @@
+Package: com.jiboteng.hongguopip
+Name: 红果增强
+Version: 0.9.16-test
+Architecture: iphoneos-arm64
+Description: 红果短剧增强（SS 增强：去广告 / 会员）。适配 iOS 15.0 – 17.3.1，rootless / rothide 双引擎。
+Maintainer: 季伯腾
+Author: 季伯腾
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader, firmware (>= 15.0), firmware (<< 17.3.2)

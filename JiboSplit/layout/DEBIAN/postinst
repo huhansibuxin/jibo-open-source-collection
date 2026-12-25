@@ -1,0 +1,56 @@
+#!/bin/sh
+# 季伯分屏 postinst（0.8.5）
+#
+# 病史：
+#  - 0.8.1 之前用 "$JBROOT/usr/lib/TweakInject" 这种绝对路径，在 chroot 里不存在，cp 静默失败。
+#  - 0.8.1 改成 chroot 内相对根路径，但实测日志变成「源目录：没找到刚解包的 JiboSplitCore.dylib」：
+#    这台隐根机上 dpkg 收包时并没有把 Library/MobileSubstrate/DynamicLibraries 这份落进 chroot，
+#    于是 postinst 找不到源文件，注入目录里就一直留着旧 dylib（设置页新、桌面侧旧的假象）。
+#  - 0.8.5：随包在 PreferenceBundle 里带一份 dylib + plist 当「保底源」（这个目录 dpkg 一定写得进去），
+#    postinst 从它拷进所有注入目录，并顺手清掉 0.8.0 之前的旧文件名 JiboSplit.dylib / JiboSplit.plist。
+LOG=/var/mobile/Media/JiboSplit-install.txt
+
+SRC=""
+for d in /Library/PreferenceBundles/JiboSplit.bundle \
+         /Library/JiboSplit \
+         /Library/MobileSubstrate/DynamicLibraries \
+         /var/jb/Library/MobileSubstrate/DynamicLibraries \
+         /var/jb/Library/PreferenceBundles/JiboSplit.bundle; do
+    if [ -f "$d/JiboSplitCore.dylib" ]; then SRC="$d"; break; fi
+done
+
+DIRS="/usr/lib/TweakInject /Library/MobileSubstrate/DynamicLibraries /Library/TweakInject /var/jb/usr/lib/TweakInject /var/jb/Library/MobileSubstrate/DynamicLibraries /var/jb/Library/TweakInject"
+
+{
+echo "===== postinst 季伯分屏 0.8.5 $(date) ====="
+if [ -z "$SRC" ]; then
+    echo "源目录：没找到 JiboSplitCore.dylib（包里自带的保底副本也没落进去）"
+else
+    echo "源目录：$SRC"
+    echo "源文件：$(ls -l "$SRC/JiboSplitCore.dylib" 2>/dev/null | awk '{print $5}') 字节"
+    for d in $DIRS; do
+        [ "$d" = "$SRC" ] && continue
+        if [ ! -d "$d" ]; then mkdir -p "$d" 2>/dev/null; fi
+        if [ ! -d "$d" ]; then echo "跳过 $d（建不了目录）"; continue; fi
+        if [ -f "$d/JiboSplitCore.dylib" ] && cmp -s "$SRC/JiboSplitCore.dylib" "$d/JiboSplitCore.dylib" 2>/dev/null; then
+            echo "已是最新 $d（内容一致）"
+        elif cp -f "$SRC/JiboSplitCore.dylib" "$d/JiboSplitCore.dylib" 2>/dev/null; then
+            chmod 755 "$d/JiboSplitCore.dylib" 2>/dev/null
+            echo "已写入 $d/JiboSplitCore.dylib $(ls -l "$d/JiboSplitCore.dylib" 2>/dev/null | awk '{print $5}') 字节"
+        else
+            echo "写入失败 $d"
+        fi
+        if [ -f "$SRC/JiboSplitCore.plist" ]; then
+            cp -f "$SRC/JiboSplitCore.plist" "$d/JiboSplitCore.plist" 2>/dev/null && \
+                chmod 644 "$d/JiboSplitCore.plist" 2>/dev/null
+        fi
+        # 0.8.0 之前的旧文件名，留着会被同时注入、把旧界面逻辑带回来
+        rm -f "$d/JiboSplit.dylib" "$d/JiboSplit.plist" 2>/dev/null
+    done
+fi
+echo "装完了。请手动注销一次（设置页里拨「重启桌面」，或终端 killall -9 SpringBoard）"
+echo "重启后设置页 footer 的「桌面侧」应与本页一致"
+} > "$LOG" 2>/dev/null
+chmod 644 "$LOG" 2>/dev/null
+# 0.8.17 起按作者要求改回手动注销：装完不再自动重启桌面。
+exit 0

@@ -1,0 +1,8 @@
+.theos/
+packages/
+dist/
+*.deb
+prefs/Resources/FengNiaoIcon*.png
+layout/Library/PreferenceLoader/Preferences/FengNiaoIcon*.png
+__pycache__/
+.DS_Store

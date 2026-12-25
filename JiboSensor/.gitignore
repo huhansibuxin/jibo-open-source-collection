@@ -1,0 +1,8 @@
+.theos/
+packages/
+dist/
+*.deb
+prefs/Resources/JiboSensorIcon*.png
+layout/Library/PreferenceLoader/Preferences/JiboSensorIcon*.png
+__pycache__/
+.DS_Store

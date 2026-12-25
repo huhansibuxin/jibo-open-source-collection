@@ -1,0 +1,9 @@
+--- lipo -archs ---
+arm64
+--- otool -hv ---
+/tmp/insp2/d/Library/MobileSubstrate/DynamicLibraries/JiboTrail.dylib:
+Mach header
+      magic  cputype cpusubtype  caps    filetype ncmds sizeofcmds      flags
+MH_MAGIC_64    ARM64        ALL  0x00       DYLIB    23       3064   NOUNDEFS DYLDLINK TWOLEVEL NO_REEXPORTED_DYLIBS
+--- file ---
+/tmp/insp2/d/Library/MobileSubstrate/DynamicLibraries/JiboTrail.dylib: Mach-O 64-bit dynamically linked shared library arm64

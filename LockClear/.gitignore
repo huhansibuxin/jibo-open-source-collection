@@ -1,0 +1,6 @@
+.theos/
+packages/
+dist/
+__pycache__/
+*.pyc
+*.o

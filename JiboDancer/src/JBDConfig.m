@@ -1,0 +1,13 @@
+// JBDConfig.m
+#import "JBDCommon.h"
+#import <sys/syslog.h>
+#import <math.h>
+NSString *const JBDKeyEnabled=@"Enabled",*const JBDKeyStyle=@"Style",*const JBDKeySize=@"Size",*const JBDKeyTempo=@"Tempo",*const JBDKeyOpacity=@"Opacity",*const JBDKeyWander=@"Wander",*const JBDKeyTapJump=@"TapJump",*const JBDKeyAnchorX=@"AnchorX",*const JBDKeyAnchorY=@"AnchorY";
+BOOL JBDGetBool(NSString*k,BOOL f){Boolean ok=false,v=CFPreferencesGetAppBooleanValue((__bridge CFStringRef)k,(__bridge CFStringRef)JBD_DOMAIN,&ok);return ok?v:f;}
+CGFloat JBDGetDouble(NSString*k,CGFloat f){CFPropertyListRef v=CFPreferencesCopyAppValue((__bridge CFStringRef)k,(__bridge CFStringRef)JBD_DOMAIN);CGFloat x=f;if(v){if(CFGetTypeID(v)==CFNumberGetTypeID()){double d;if(CFNumberGetValue((CFNumberRef)v,kCFNumberDoubleType,&d)&&isfinite(d))x=d;}CFRelease(v);}return x;}
+NSInteger JBDGetInt(NSString*k,NSInteger f){return (NSInteger)llround(JBDGetDouble(k,f));}
+void JBDSetValue(NSString*k,id v){CFPreferencesSetAppValue((__bridge CFStringRef)k,(__bridge CFPropertyListRef)v,(__bridge CFStringRef)JBD_DOMAIN);CFPreferencesAppSynchronize((__bridge CFStringRef)JBD_DOMAIN);}
+void JBDPostPrefsChanged(void){CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),CFSTR("com.zaka.jibodancer.prefs"),NULL,NULL,true);}
+JBDConfig JBDReadConfig(void){JBDConfig c={0};c.enabled=JBDGetBool(JBDKeyEnabled,YES);c.style=JBDGetInt(JBDKeyStyle,0);c.size=JBDGetDouble(JBDKeySize,140);c.tempo=JBDGetDouble(JBDKeyTempo,108);c.opacity=JBDGetDouble(JBDKeyOpacity,100)/100;c.wander=JBDGetBool(JBDKeyWander,YES);c.tapJump=JBDGetBool(JBDKeyTapJump,YES);c.anchorX=JBDGetDouble(JBDKeyAnchorX,.5);c.anchorY=JBDGetDouble(JBDKeyAnchorY,90);c.style=(c.style<0||c.style>3)?0:c.style;c.size=fmin(360,fmax(60,c.size));c.tempo=fmin(220,fmax(40,c.tempo));c.opacity=fmin(1,fmax(.05,c.opacity));c.anchorX=fmin(1,fmax(0,c.anchorX));c.anchorY=fmin(400,fmax(0,c.anchorY));return c;}
+void JBDSeedDefaultsIfNeeded(void){if(JBDGetInt(@"SeedVersion",0)>=1)return;NSDictionary*d=@{JBDKeyEnabled:@YES,JBDKeyStyle:@0,JBDKeySize:@140,JBDKeyTempo:@108,JBDKeyOpacity:@100,JBDKeyWander:@YES,JBDKeyTapJump:@YES,JBDKeyAnchorX:@.5,JBDKeyAnchorY:@90};for(NSString*k in d)if(!CFPreferencesCopyAppValue((__bridge CFStringRef)k,(__bridge CFStringRef)JBD_DOMAIN))JBDSetValue(k,d[k]);JBDSetValue(@"SeedVersion",@1);}
+void JBDLog(NSString*f,...){va_list a;va_start(a,f);NSString*s=[[NSString alloc]initWithFormat:f arguments:a];va_end(a);syslog(LOG_NOTICE,"[JiboDancer] %s",s.UTF8String);}

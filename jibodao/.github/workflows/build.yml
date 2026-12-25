@@ -1,0 +1,105 @@
+name: Build 季伯岛 Deb
+
+# macOS runner + Xcode 工具链，编 arm64 + arm64e 双切片，出 rootless / roothide 双包。
+# 为什么必须走这里：Linux 的 ld64 产出的 arm64e 是 ABI v0（cpusubtype 0x2），PAC 签名格式
+# 与 Apple 不一致，注入 SpringBoard 在 libobjc readClass 处 trap；
+# 而只编 arm64 又会被 arm64e 的 SpringBoard / Preferences 拒收（incompatible architecture）。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [ rootless, roothide ]
+    runs-on: macos-latest
+
+    env:
+      SCHEME: ${{ matrix.scheme }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装打包依赖
+        run: brew install ldid dpkg make
+
+      - name: 安装 roothide/theos
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS" --depth 1
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+
+      - name: 链接 Xcode 自带 iOS SDK
+        run: |
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS16.0.sdk"
+
+      - name: 编译 ${{ matrix.scheme }} 包
+        run: make clean package ARCHS="arm64 arm64e" THEOS_PACKAGE_SCHEME=${{ matrix.scheme }} THEOS_PACKAGE_DEBUG=0
+
+      - name: 解包重签
+        run: |
+          set -e
+          DEB=$(ls -1t packages/*.deb | head -1)
+          echo "使用产物：$DEB"
+          rm -rf /tmp/fix && mkdir -p /tmp/fix/root/DEBIAN
+          dpkg-deb -x "$DEB" /tmp/fix/root
+          dpkg-deb -e "$DEB" /tmp/fix/root/DEBIAN
+
+          PKG=$(awk '/^Package:/{print $2}' /tmp/fix/root/DEBIAN/control)
+          echo "PKG=$PKG" >> $GITHUB_ENV
+          echo "$PKG"
+
+          # 1) 注入 dylib：空签
+          find /tmp/fix/root -name '*.dylib' | while read -r f; do
+            echo "== resign dylib: $f"; ldid -s "$f"
+          done
+
+          # 2) 偏好 bundle 控制器：带 entitlements 签
+          ENT=JiBoDao/JiBoDaoPrefs.entitlements
+          find /tmp/fix/root -path '*PreferenceBundles*' -type f | while read -r f; do
+            case "$f" in *.plist|*.png|*.lproj/*) continue ;; esac
+            echo "== resign prefs bin: $f"; ldid -S"$ENT" "$f"
+          done
+
+          # 3) 注入 plist 转二进制
+          find /tmp/fix/root -path '*DynamicLibraries*' -name '*.plist' | while read -r f; do
+            echo "== bplist: $f"; plutil -convert binary1 "$f"
+          done
+
+          # 4) 清隐藏文件、改属主
+          find /tmp/fix/root -name '.DS_Store' -delete
+
+          # 5) 重打包（版本号覆盖为纯数字，文件名带 scheme）
+          VER=$(awk '/^Version:/{print $2}' /tmp/fix/root/DEBIAN/control | sed 's/.*:/:/')
+          rm -f packages/*.deb
+          dpkg-deb --root-owner-group -b /tmp/fix/root "packages/${PKG}_${VER}_${SCHEME}.deb"
+
+      - name: 校验架构与签名
+        run: |
+          set -e
+          DEB=$(ls -1t packages/*.deb | head -1)
+          rm -rf /tmp/check && mkdir -p /tmp/check
+          dpkg-deb -x "$DEB" /tmp/check
+          for f in $(find /tmp/check -name '*.dylib') $(find /tmp/check -path '*PreferenceBundles*' -type f ! -name '*.plist' ! -name '*.png'); do
+            echo "===== $f"
+            lipo -info "$f" || true
+            lipo -detailed_info "$f" 2>/dev/null | grep -E 'architecture|cputype|cpusubtype' || true
+            otool -l "$f" | grep -c LC_CODE_SIGNATURE || true
+          done
+          echo "===== control"
+          dpkg-deb -I "$DEB" | sed -n '/Package/,/Description/p'
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.scheme }}
+          path: packages/*.deb
+          retention-days: 7

@@ -1,0 +1,106 @@
+name: Build 季伯状态栏 Deb (rootless + roothide)
+
+# 走 GitHub Actions 的 macOS runner + Xcode 原生工具链编译：
+# Linux clang/ld64 产出的 arm64e 是旧 ABI（PAC 指针签名 / CPU 子类型不对），
+# 注入 SpringBoard / Preferences 后在 iOS 15 会 readClass SIGBUS；
+# 原生 arm64e 只能在 macOS/Xcode 下编。tools/build_fat.py 会自动识别平台：
+# macOS 上用 Xcode clang/lipo + brew 的 ldid/dpkg-deb，一次出无根(rootless)/隐根(roothide)两个包。
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    # runner 选择（2026-12-09 实测）：macos-latest 现指向 macOS26 arm64，GitHub 托管 arm64 池自
+    # 2026-11 起容量不足，job 排队约 15 分钟被 “not acquired by Runner of type hosted” 取消（无 step）；
+    # macos-14 镜像已于 2026-11-02 退役（标签配置不支持，秒取消）。macos-15-intel 池可秒分配且稳定，
+    # 故当前默认走 Intel 池：Intel 宿主机用 Xcode 交叉编译 arm64/arm64e，Apple 官方工具链产出的 arm64e
+    # PAC/CPU 子类型与 Apple Silicon 宿主机一致（build_fat.py 仅按 sys.platform==darwin 分支，已用 file
+    # 验证 fat arm64+arm64e(PAC00)）。待 GitHub arm64 容量恢复后可切回 macos-latest；macos-15-intel 2027-11-29 退役。
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout 源码
+        uses: actions/checkout@v4
+
+      - name: 安装打包依赖（ldid 签名 / dpkg-deb 打包）
+        # 2026-12-11：brew 自动 update 偶发卡 git fetch/索引（#34 曾卡约16分钟、
+        # #36 卡 9 分钟+ 仍未进入编译），跳过 auto-update/cleanup/analytics，只装 bottle。
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_ANALYTICS: 1
+        run: brew install ldid dpkg
+
+      - name: 编译 rootless + roothide 双引擎包
+        run: python3 tools/build_fat.py
+
+      - name: 校验产物（版本 / 架构 / 设置页版本标签）
+        run: |
+          set -e
+          echo "== packages =="
+          ls -l packages/*.deb
+          for d in packages/*.deb; do
+            echo "----- $d"
+            dpkg-deb -f "$d" Package Version Architecture
+            rm -rf /tmp/chk && mkdir -p /tmp/chk
+            dpkg-deb -x "$d" /tmp/chk
+            echo "--- dylib 架构 ---"
+            find /tmp/chk -name '*.dylib' -exec lipo -info {} \;
+            echo "--- 设置页版本标签（入口 + PreferenceBundle/Root.plist）---"
+            find /tmp/chk -name '*.plist' -exec plutil -p {} \; | grep -o '季伯状态栏 [0-9.]*' | sort -u
+            echo "--- 安装路径前缀 ---"
+            find /tmp/chk -type d -name DynamicLibraries | sed 's#/tmp/chk##'
+          done
+
+      - name: 上传 deb 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: jibobatteryicon-debs
+          path: packages/*.deb
+          retention-days: 14
+
+  # 独立并行 job：在 macOS 上用原生 CoreGraphics/CoreText 把 25 款蜂窝徽章渲染成 PNG，
+  # 出包前肉眼核对文字重影/描边/渐变。与 build job 互不影响，失败也不影响 deb 产物。
+  # 与 build 同走 macos-15-intel 池，避免 render 去 arm64 拥堵池排队；2026-12-09 已恢复启用。
+  render:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout 源码
+        uses: actions/checkout@v4
+
+      - name: 编译并运行蜂窝原生渲染自检
+        run: |
+          set -e
+          clang -O2 -Isrc tools/render_cellular_native.c src/JBCellularDraw.c \
+            -framework CoreGraphics -framework CoreText -framework CoreFoundation \
+            -framework ImageIO -o /tmp/render_cell
+          mkdir -p /tmp/cellrender
+          /tmp/render_cell /tmp/cellrender
+          echo "png count: $(ls /tmp/cellrender/*.png | wc -l | tr -d ' ')"
+          ls -l /tmp/cellrender | head -6
+
+      - name: 上传蜂窝渲染自检图
+        uses: actions/upload-artifact@v4
+        with:
+          name: cellular-render
+          path: /tmp/cellrender/*.png
+          retention-days: 14
+
+      - name: 编译并运行 Duo 三合一原生渲染自检
+        run: |
+          set -e
+          clang -O2 -Isrc tools/render_duo_native.c src/JBDuoDraw.c \
+            -framework CoreGraphics -framework CoreText -framework CoreFoundation \
+            -framework ImageIO -o /tmp/render_duo
+          mkdir -p /tmp/duorender
+          /tmp/render_duo /tmp/duorender
+          echo "png count: $(ls /tmp/duorender/*.png | wc -l | tr -d ' ')"
+          ls -l /tmp/duorender | head -8
+
+      - name: 上传 Duo 渲染自检图
+        uses: actions/upload-artifact@v4
+        with:
+          name: duo-render
+          path: /tmp/duorender/*.png
+          retention-days: 14

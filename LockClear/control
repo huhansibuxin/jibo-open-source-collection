@@ -1,0 +1,12 @@
+Package: com.jiboteng.lockclear
+Name: 季伯一键清通知
+Version: 1.1.0~beta2
+Architecture: iphoneos-arm
+Maintainer: 季伯腾
+Author: 季伯腾
+Section: Tweaks
+Depends: mobilesubstrate | ellekit, preferenceloader, firmware (>= 15.0), firmware (<= 17.3.1)
+Conflicts: com.doubao.lockclear
+Replaces: com.doubao.lockclear
+Description: 轻点锁屏底部快捷按钮，一次清理系统允许清除的通知。支持替换手电筒、相机或同时替换两侧。
+Homepage: https://github.com/xiaohuoche1/LockClear

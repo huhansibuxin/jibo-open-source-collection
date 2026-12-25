@@ -1,0 +1,88 @@
+PASS  deb 文件存在  | 115314 B
+PASS  ar 归档可读
+PASS  存在 control.tar.*  | debian-binary,control.tar.gz,data.tar.lzma
+PASS  存在 data.tar.*
+PASS  存在 debian-binary
+PASS  ar x 解包成功
+PASS  control.tar 解开
+PASS  data.tar 解开
+PASS  Package == local.jibo.trail  | local.jibo.trail
+PASS  Version 非空  | 0.1.0
+PASS  Depends 含 firmware (>= 15.0)  | firmware (>= 15.0), firmware (<< 18.0), preferenceloader
+PASS  Depends 含 preferenceloader
+PASS  Conflicts 声明双引擎互斥  | local.jibo.trail.rootless, local.jibo.trail.roothide
+PASS  control 字段 Maintainer
+PASS  control 字段 Author
+PASS  control 字段 Description
+PASS  control 字段 Architecture
+PASS  roothide 布局不带 /var/jb 前缀
+PASS  roothide 布局含 Library 顶层
+PASS  主 dylib 存在  | /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ssverify-huhr4_6j/data/Library/MobileSubstrate/DynamicLibraries/JiboTrail.dylib
+PASS  过滤 plist 存在
+PASS  过滤规则只含 SpringBoard  | ['com.apple.springboard']
+PASS  含 LC_DYLD_CHAINED_FIXUPS
+PASS  最低版本 15.x  | 15.0
+PASS  无 CydiaSubstrate/libsubstrate 依赖
+PASS  未导入 MSHook/ElleKit API  | set()
+PASS  二进制含 local.jibo.trail
+PASS  二进制含 sendEvent:
+PASS  主 dylib 含期望架构 arm64  | 实际=['arm64'] 缺失=[]
+PASS  主 dylib[arm64] __TEXT initprot 含执行位 r-x  | initprot=5
+PASS  主 dylib[arm64] 存在 CodeDirectory
+PASS  主 dylib[arm64] CodeDirectory 版本 >= 0x20400  | 0x20400
+PASS  主 dylib[arm64] nCodeSlots > 0  | 18
+PASS  主 dylib[arm64] execSegLimit 非 0  | 0x8000
+PASS  主 dylib[arm64] execSegBase 为 0（__TEXT 起始）  | 0x0
+PASS  主 dylib codesign --verify --strict 通过  | /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ssvfy-exe-kmgczu_w/JiboTrail.dylib: satisfies its Designated Requirement
+PASS  主 dylib 签名标识符可读  | local.jibo.trail
+PASS  设置 bundle 目录存在
+PASS  bundle Info.plist 可解析
+PASS  NSPrincipalClass == JBTTrailPrefsController  | JBTTrailPrefsController
+PASS  CFBundleExecutable == JiboTrailPrefs
+PASS  Root.plist 含开关 enabled
+PASS  Root.plist 含开关 recordOnly
+PASS  Root.plist 含开关 trackEffect
+PASS  Root.plist 含滑块 opacity
+PASS  Root.plist 含滑块 fillSize
+PASS  Root.plist 含滑块 strokeWidth
+PASS  Root.plist 含滑块 cornerRadius
+PASS  Root.plist 含滑块 animDuration
+PASS  Root.plist 含滑块 liftScale
+PASS  所有开关/滑块绑定 get/set  | []
+PASS  所有开关/滑块 defaults 域正确
+PASS  按钮动作齐全  | ['about', 'joinQQGroup', 'pickFillColor', 'pickStrokeColor', 'resetSettings', 'showSponsor']
+PASS  设置页二进制 含期望架构 arm64+arm64e  | 实际=['arm64', 'arm64e'] 缺失=[]
+PASS  设置页二进制[arm64] __TEXT initprot 含执行位 r-x  | initprot=5
+PASS  设置页二进制[arm64] 存在 CodeDirectory
+PASS  设置页二进制[arm64] CodeDirectory 版本 >= 0x20400  | 0x20400
+PASS  设置页二进制[arm64] nCodeSlots > 0  | 22
+PASS  设置页二进制[arm64] execSegLimit 非 0  | 0xc000
+PASS  设置页二进制[arm64] execSegBase 为 0（__TEXT 起始）  | 0x0
+PASS  设置页二进制[arm64e] __TEXT initprot 含执行位 r-x  | initprot=5
+PASS  设置页二进制[arm64e] 存在 CodeDirectory
+PASS  设置页二进制[arm64e] CodeDirectory 版本 >= 0x20400  | 0x20400
+PASS  设置页二进制[arm64e] nCodeSlots > 0  | 22
+PASS  设置页二进制[arm64e] execSegLimit 非 0  | 0xc000
+PASS  设置页二进制[arm64e] execSegBase 为 0（__TEXT 起始）  | 0x0
+PASS  设置页二进制[arm64e] 含 PAC 指令（否则 A12+ 会崩）  | pac指令数=49
+PASS  设置页二进制 codesign --verify --strict 通过  | /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ssvfy-exe-i32v9ix7/JiboTrailPrefs: satisfies its Designated Requirement
+PASS  设置页二进制 签名标识符可读  | local.jibo.trail.prefs
+PASS  设置页未链接 Preferences 框架  | JiboTrailPrefs / /usr/lib/libobjc.A.dylib / /System/Library/Frameworks/Foundation.framework/Foundation / /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation / /System/Library/Frameworks/UIKit.framework/UIKit
+PASS  设置页二进制含 PSListController
+PASS  设置页二进制含 JBTTrailPrefsController
+PASS  设置页二进制含 readPreferenceValue:
+PASS  设置页二进制含 setPreferenceValue:specifier:
+PASS  设置页二进制含 pickFillColor
+PASS  设置页二进制含 pickStrokeColor
+PASS  设置页二进制含 resetSettings
+PASS  设置页二进制含 about
+PASS  设置页二进制含 objc_allocateClassPair
+PASS  图标 JiboTrailIcon.png 尺寸 29
+PASS  图标 JiboTrailIcon@2x.png 尺寸 58
+PASS  图标 JiboTrailIcon@3x.png 尺寸 87
+PASS  PreferenceLoader 入口存在
+PASS  PreferenceLoader bundle 名一致  | JiboTrailPrefs
+PASS  PreferenceLoader detail 类一致  | JBTTrailPrefsController
+PASS  PreferenceLoader isController 为真
+{"scheme": "roothide", "deb": "/Users/runner/work/JiboTrail/JiboTrail/packages/local.jibo.trail_0.1.0_iphoneos-arm64e.deb", "bytes": 115314, "checks": 86, "failures": 0}
+VERIFY OK: 86 checks passed

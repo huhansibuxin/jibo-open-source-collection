@@ -1,0 +1,9 @@
+Package: com.jiboteng.prefsorganizer
+Name: 季伯归类
+Version: 0.2.2-test
+Architecture: iphoneos-arm64
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader, firmware (>= 15.0), firmware (<< 17.3.2)
+Maintainer: 季伯腾
+Author: 季伯腾
+Description: 设置页归类。把第三方插件、App Store 应用、系统应用的设置入口收进「插件 / 应用 / 系统应用」三个分组页，根页只留一个归类入口；分组标题、位置（最上方 / 最下方）、是否显示数量都可自定义，关掉开关即刻还原。基于 Preferences 私有 API 重排 specifier，不重建原设置页，点进去仍是插件自己的设置。适配 iOS 15.0–17.3.1，rootless / roothide 双架构。

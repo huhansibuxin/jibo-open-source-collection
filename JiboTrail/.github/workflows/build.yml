@@ -1,0 +1,131 @@
+name: JiboTrail dual build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jibotrail-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 生成图标并跑离线静态测试
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 resources.py
+          python3 tests/test_contract.py | tee dist/contract-tests.json
+
+      - name: 安装 RootHide Theos 与 Apple SDK
+        run: |
+          set -euo pipefail
+          export THEOS="$RUNNER_TEMP/theos"
+          git clone --recursive --depth 1 -b master https://github.com/roothide/theos.git "$THEOS"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          echo "SDK_VER=$SDK_VER" >> "$GITHUB_ENV"
+          { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER";
+            git -C "$THEOS" rev-parse HEAD; } | tee dist/toolchain.txt
+
+      - name: 无根包
+        run: |
+          set -uo pipefail
+          rm -rf packages .theos
+          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 \
+               TARGET=iphone:clang:${SDK_VER}:15.0 2>&1 | tee dist/rootless-build.log
+          RC=${PIPESTATUS[0]}; echo "build_rc=$RC" >> "$GITHUB_ENV"
+          test $RC -eq 0 || exit 1
+          DEB=$(pwd)/$(ls packages/*.deb)
+          cp "$DEB" dist/JiboTrail-0.1.0-test-rootless.deb
+          echo "deb=$DEB"
+          mkdir -p /tmp/insp && rm -rf /tmp/insp/*
+          (cd /tmp/insp && ar x "$DEB" && mkdir -p d && tar -xf data.tar.* -C d) || true
+          DY=$(find /tmp/insp/d -name 'JiboTrail.dylib' | head -1)
+          { echo "--- lipo -archs ---"; lipo -archs "$DY";
+            echo "--- otool -hv ---"; otool -hv "$DY";
+            echo "--- file ---"; file "$DY"; } | tee dist/rootless-arch-facts.txt
+          python3 scripts/package_verify.py rootless "$DEB" "$(pwd)" 2>&1 | tee dist/rootless-verification.log
+          RC=${PIPESTATUS[0]}; echo "verify_rc=$RC" >> "$GITHUB_ENV"
+          test $RC -eq 0 || exit 1
+
+      - name: 隐根包
+        run: |
+          set -uo pipefail
+          rm -rf packages .theos
+          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 \
+               TARGET=iphone:clang:${SDK_VER}:15.0 2>&1 | tee dist/roothide-build.log
+          RC=${PIPESTATUS[0]}; echo "build_rc_rh=$RC" >> "$GITHUB_ENV"
+          test $RC -eq 0 || exit 1
+          DEB=$(pwd)/$(ls packages/*.deb)
+          cp "$DEB" dist/JiboTrail-0.1.0-test-roothide.deb
+          echo "deb=$DEB"
+          mkdir -p /tmp/insp2 && rm -rf /tmp/insp2/*
+          (cd /tmp/insp2 && ar x "$DEB" && mkdir -p d && tar -xf data.tar.* -C d) || true
+          DY=$(find /tmp/insp2/d -name 'JiboTrail.dylib' | head -1)
+          { echo "--- lipo -archs ---"; lipo -archs "$DY";
+            echo "--- otool -hv ---"; otool -hv "$DY";
+            echo "--- file ---"; file "$DY"; } | tee dist/roothide-arch-facts.txt
+          python3 scripts/package_verify.py roothide "$DEB" "$(pwd)" 2>&1 | tee dist/roothide-verification.log
+          RC=${PIPESTATUS[0]}; echo "verify_rc_rh=$RC" >> "$GITHUB_ENV"
+          test $RC -eq 0 || exit 1
+
+      - name: 源码归档与真实状态说明
+        if: success()
+        run: |
+          set -euo pipefail
+          git archive --format=zip HEAD > dist/JiboTrail-0.1.0-source.zip
+          cp README.md dist/
+          git rev-parse HEAD > dist/SOURCE_COMMIT
+          printf '%s\n' \
+            '目标 iOS 15.0-17.3.1 全系列机型；触摸轨迹指示器注入 SpringBoard。' \
+            '已完成：云端 Theos 真实编译、Apple codesign --verify --strict 严格验签、' \
+            'Mach-O 结构/架构/最低版本/依赖/符号/字符串静态校验、CodeDirectory(execSegLimit)/PAC 指令校验、' \
+            '设置页资源与 PreferenceLoader 绑定校验。' \
+            '未完成：iPhone 真机安装、注入、真机触摸轨迹实测。' \
+            'CI 全绿不等于设备上真的显示轨迹，也不代表所有手势/多指场景都正常。' > dist/STATUS.txt
+          (cd dist && shasum -a 256 *.deb *source.zip > SHA256SUMS && cat SHA256SUMS)
+
+      - name: 写日志摘要
+        if: always()
+        run: |
+          set -uo pipefail
+          {
+            echo "run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT sha=$GITHUB_SHA"
+            echo "build_rc=${build_rc:-n/a} verify_rc=${verify_rc:-n/a}"
+            echo "build_rc_rh=${build_rc_rh:-n/a} verify_rc_rh=${verify_rc_rh:-n/a}"
+            for f in dist/*.log dist/*facts.txt dist/*tests.json; do
+              [ -f "$f" ] || continue
+              echo "===== $f ====="
+              grep -nE "error:|Error [0-9]|FAIL |VERIFY|^cd:|ARCHS=|archs|architecture" "$f" | head -25 || true
+              echo
+            done
+          } > dist/FAILURE_DIGEST.txt 2>&1
+          cat dist/FAILURE_DIGEST.txt || true
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: JiboTrail-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: warn

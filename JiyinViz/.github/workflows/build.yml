@@ -1,0 +1,120 @@
+name: build
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [rootless, roothide]
+    name: build-${{ matrix.scheme }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载 fishhook（BSD，不入仓库）
+        run: |
+          set -e
+          mkdir -p Support
+          curl -fsSL -o Support/fishhook.h \
+            https://raw.githubusercontent.com/facebook/fishhook/main/fishhook.h
+          curl -fsSL -o Support/fishhook.c \
+            https://raw.githubusercontent.com/facebook/fishhook/main/fishhook.c
+
+      - name: 检查源码完整性
+        run: |
+          set -e
+          MISSING=""
+          for f in src/JVModel.c src/JVModel.h src/JVVertex.c src/JVVertex.h \
+                   Audio/JVAudio.m Audio/JVAudio.h \
+                   Render/JVShaders.m Render/JVShaders.h \
+                   Render/JVVizView.m Render/JVVizView.h \
+                   Render/shaders/jv_viz.vert Render/shaders/jv_viz.frag \
+                   UI/JVOverlay.m UI/JVOverlay.h UI/JVPanel.m UI/JVPanel.h \
+                   UI/JVBadgeView.m UI/JVBadgeView.h \
+                   UI/JVOverlayWindow.m UI/JVOverlayWindow.h \
+                   UI/JVTapWatcher.m UI/JVTapWatcher.h \
+                   Support/JVEntry.m Support/JVPrefs.m Support/JVPrefs.h \
+                   Support/fishhook.c Support/fishhook.h \
+                   Makefile control JiyinViz.plist; do
+            [ -f "$f" ] || MISSING="$MISSING $f"
+          done
+          if [ -n "$MISSING" ]; then echo "缺少文件:$MISSING"; exit 1; fi
+          echo "源码完整"
+
+      - name: 着色器校验
+        run: |
+          set -e
+          brew install glslang 2>/dev/null || true
+          glslangValidator -S vert Render/shaders/jv_viz.vert
+          glslangValidator -S frag Render/shaders/jv_viz.frag
+          if LC_ALL=C grep -q '[^ -~	]' Render/shaders/*.vert Render/shaders/*.frag; then
+            echo "着色器含非 ASCII"; exit 1
+          fi
+
+      - name: 安装 Theos
+        run: |
+          set -e
+          if [ "${{ matrix.scheme }}" = "roothide" ]; then
+            git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
+          else
+            git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          fi
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: 安装依赖
+        run: brew install ldid xz 2>/dev/null || true
+
+      - name: 构建（${{ matrix.scheme }}）
+        run: |
+          set -o pipefail
+          make clean
+          make package \
+               THEOS_PACKAGE_SCHEME=${{ matrix.scheme }} \
+               THEOS_PACKAGE_DEBUG=0 \
+               FINALPACKAGE=1 \
+               DEBUG=0
+          echo "=== 产物 ==="
+          ls -la packages/
+
+      # 报告 dylib 的关键属性（不硬断言，避免挡住产物）
+      - name: 报告 dylib 属性
+        if: always()
+        run: |
+          set +e
+          DEB=$(ls packages/*.deb 2>/dev/null | head -1)
+          echo "DEB=$DEB"; ls -la "$DEB"
+          rm -rf /tmp/d && mkdir -p /tmp/d && cd /tmp/d
+          ar x "$CI_PROJECT_DIR/$DEB"
+          for t in data.tar.*; do case "$t" in
+            *.gz) tar xzf "$t";; *.xz) tar xJf "$t";; *.lzma) tar xf "$t";; esac; done
+          echo "=== 包内文件 ==="
+          find . -type f | head -20
+          DYLIB=$(find . -name 'JiyinViz.dylib' | head -1)
+          echo "DYLIB=$DYLIB"; ls -la "$DYLIB"
+          echo "=== 架构 ==="; lipo -info "$DYLIB"
+          echo "=== 依赖 ==="; otool -L "$DYLIB"
+          echo "=== 关键符号 ==="
+          nm -gU "$DYLIB" | grep -E "_jvEntryInit|_JVBuildFrame|_JVAudioInstall|_rebind_symbols"
+          echo "=== 构造器段 ==="
+          otool -l "$DYLIB" | grep -A3 __init_offsets | head -8
+          echo "=== control ==="
+          ar p "$CI_PROJECT_DIR/$DEB" control.tar.gz > /tmp/c.tar.gz 2>/dev/null
+          mkdir -p /tmp/cc && tar xzf /tmp/c.tar.gz -C /tmp/cc 2>/dev/null && cat /tmp/cc/control
+
+      # 上传 deb 与 dylib（dylib 单独也传，方便直接取）
+      - name: 上传产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiyinViz-${{ matrix.scheme }}
+          path: |
+            packages/*.deb
+            .theos/obj/*/JiyinViz.dylib
+            .theos/obj/JiyinViz.dylib
+          if-no-files-found: warn

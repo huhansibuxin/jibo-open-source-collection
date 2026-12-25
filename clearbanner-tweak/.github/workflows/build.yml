@@ -1,0 +1,46 @@
+name: Build ClearBanner (roothide)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Theos + SDK via theos-action
+        uses: waruhachi/theos-action@v2.6.6
+        with:
+          theos-src: 'roothide/theos'
+          theos-branch: 'master'
+          sdks-src: 'theos/sdks'
+          sdks-branch: 'master'
+          remotelog: 'false'
+          libgcuniversal: 'false'
+          altlist: 'false'
+          comet: 'false'
+          orion: 'false'
+          shook: 'false'
+          libsandy: 'false'
+
+      - name: Build package
+        run: |
+          export THEOS="$HOME/theos"
+          make clean
+          make package FINALPACKAGE=1
+        env:
+          GITHUB_ACTIONS: 'true'
+
+      - name: Verify artifact (5 checks)
+        run: bash scripts/verify.sh
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClearBanner-roothide
+          path: packages/*.deb
+          if-no-files-found: error

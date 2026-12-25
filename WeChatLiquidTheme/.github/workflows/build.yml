@@ -1,0 +1,112 @@
+name: build deb
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scheme:
+        description: "打包方案"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - rootless
+          - roothide
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: set matrix
+        id: set-matrix
+        run: |
+          SCHEME="${{ github.event.inputs.scheme }}"
+          if [ -z "$SCHEME" ] || [ "$SCHEME" = "all" ]; then
+            echo 'matrix=["rootless","roothide"]' >> $GITHUB_OUTPUT
+          else
+            echo "matrix=[\"$SCHEME\"]" >> $GITHUB_OUTPUT
+          fi
+
+  build:
+    needs: setup
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        scheme: ${{ fromJson(needs.setup.outputs.matrix) }}
+      fail-fast: false
+
+    env:
+      DEVICE_TARGET: "iphone:clang:16.5:15.0"
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: setup theos
+        uses: actions/checkout@v4
+        with:
+          repository: roothide/theos
+          path: theos
+          submodules: recursive
+
+      - name: cache sdks
+        id: cache-sdks
+        uses: actions/cache@v4
+        with:
+          path: theos/sdks
+          key: theos-sdks-16.5
+
+      - name: download sdks
+        if: steps.cache-sdks.outputs.cache-hit != 'true'
+        run: |
+          # 直接用 git clone，避免 macOS 自带 unzip 解 SDK 内符号链接时报错
+          rm -rf theos/sdks
+          git clone --depth 1 https://github.com/theos/sdks.git theos/sdks
+          rm -rf theos/sdks/.git
+          ls theos/sdks | head -20
+
+      - name: set THEOS env var
+        run: echo "THEOS=$GITHUB_WORKSPACE/theos" >> $GITHUB_ENV
+
+      - name: install deps
+        run: |
+          brew install ldid make
+          echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
+
+      - name: build (${{ matrix.scheme }})
+        run: |
+          SCHEME_FLAG=""
+          if [ "${{ matrix.scheme }}" = "rootless" ]; then
+            SCHEME_FLAG="THEOS_PACKAGE_SCHEME=rootless"
+          elif [ "${{ matrix.scheme }}" = "roothide" ]; then
+            SCHEME_FLAG="THEOS_PACKAGE_SCHEME=roothide"
+          fi
+          make clean
+          # 架构由各 Makefile 控制：主 tweak 仅 arm64（注入侧稳定），Prefs bundle 为 arm64+arm64e
+          make package \
+            TARGET="$DEVICE_TARGET" \
+            FINALPACKAGE=1 \
+            $SCHEME_FLAG
+
+      - name: rename package (${{ matrix.scheme }})
+        run: |
+          VERSION="$(sed -n 's/^Version: //p' control | head -n 1 | tr -d '[:space:]')"
+          mkdir -p out
+          DEB="$(ls packages/*.deb | head -n 1)"
+          cp "$DEB" "out/WeChatLiquidTheme-${VERSION}-test-${{ matrix.scheme }}.deb"
+          echo "===== ${{ matrix.scheme }} artifact ====="
+          ls -la out
+
+      - name: upload package (${{ matrix.scheme }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.scheme }}-package
+          path: out/*.deb
