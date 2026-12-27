@@ -24,6 +24,7 @@ const char *BMIslandEnabled   = "BMIslandEnabled";
 const char *BMIslandScale     = "BMIslandScale";
 const char *BMIslandOffsetX   = "BMIslandOffsetX";
 const char *BMIslandOffsetY   = "BMIslandOffsetY";
+const char *kBMEnableLog      = "BMEnableLog";
 
 static NSString *BMPrefsKey(const char *k) {
     if (k == NULL) return @"";

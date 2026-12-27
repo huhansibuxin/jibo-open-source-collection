@@ -8,7 +8,8 @@
 #import <fcntl.h>
 #import <unistd.h>
 #import <time.h>
-#import <sys/stat.h>
+#include <string.h>
+#include <sys/stat.h>
 #import "BMPrefs.h"
 
 // ============================================================================
@@ -42,6 +43,9 @@
 //   - 性能（0.4.47）：模式切换只复用已有图层/路径/遮罩，仅启停动画；只有几何变化才 rebuildPath；
 //     日志常驻 fd 直写（无 NSLog / 无每次 open-close）；SDF 遮罩 0.5x 按视图缓存；常量字符串 /
 //     屏幕圆角 / 安全区各只解析一次；门控描边宽度由 72pt 收紧到约 52pt；圆锥渐变 1x 栅格
+//   - 稳定 / 性能（0.4.48）：叠加窗口与灯带 / 岛环改为常驻复用（隐藏只停动画 + hidden，
+//     不再销毁重建视图、图层、路径与 SDF 遮罩）；回主屏复核不再被残留前台事件取消；
+//     调试日志增加开关（BMEnableLog），关闭后完全不写；日志文件按版本头自动清空上一个版本的旧日志
 // ============================================================================
 
 #pragma mark - 基础工具
@@ -85,8 +89,26 @@ static SEL BMSel(const char *s) {
     return sel_registerName(s);
 }
 
-/// 调试日志：常驻 fd 直写（去掉每次 open/seek/close 与 NSLog 同步输出），单文件上限 1MB 自动截断
+/// 调试日志：常驻 fd 直写（去掉每次 open/seek/close 与 NSLog 同步输出），单文件上限 1MB 自动截断。
+/// 开关 BMEnableLog 关闭时直接返回：不格式化、不建文件、不落盘。
+/// 文件首行写版本头 `#BM <版本>`；检测到版本变化（升级 / 重装新包）时清空上一个版本的旧日志。
+static const char *const kBMLogVersion = "0.4.48";
+
+static ssize_t BMWriteAll(int fd, const void *buf, size_t len) {
+    const uint8_t *p = (const uint8_t *)buf;
+    size_t remain = len;
+    while (remain > 0) {
+        ssize_t n = write(fd, p, remain);
+        if (n <= 0) return -1;
+        p += n;
+        remain -= (size_t)n;
+    }
+    return (ssize_t)len;
+}
+
 static void BMDebugLog(NSString *fmt, ...) {
+    if (![BMPrefs boolKey:kBMEnableLog default:YES]) return;
+
     va_list args;
     va_start(args, fmt);
     NSString *line = [[NSString alloc] initWithFormat:fmt arguments:args];
@@ -101,15 +123,37 @@ static void BMDebugLog(NSString *fmt, ...) {
                                                    attributes:nil
                                                         error:nil];
         NSString *path = [dir stringByAppendingPathComponent:BMStr("debug.log")];
-        fd = open([path fileSystemRepresentation], O_WRONLY | O_CREAT | O_APPEND, 0644);
+        const char *cpath = [path fileSystemRepresentation];
+
+        // 版本头校验：首行不是当前版本头（旧版本日志 / 空文件 / 新文件）就整文件清空重写
+        char expect[32] = {0};
+        int elen = snprintf(expect, sizeof(expect), "#BM %s\n", kBMLogVersion);
+        BOOL sameVersion = NO;
+        if (elen > 0) {
+            int rfd = open(cpath, O_RDONLY);
+            if (rfd >= 0) {
+                char head[32] = {0};
+                ssize_t rn = read(rfd, head, sizeof(head) - 1);
+                close(rfd);
+                if (rn >= elen && strncmp(head, expect, (size_t)elen) == 0) sameVersion = YES;
+            }
+        }
+
+        fd = open(cpath, O_WRONLY | O_CREAT | O_APPEND, 0644);
         if (fd < 0) return;
-        struct stat st;
-        if (fstat(fd, &st) == 0) {
-            if (st.st_size > 1024 * 1024) {
-                ftruncate(fd, 0);
-                written = 0;
-            } else {
-                written = st.st_size;
+        if (!sameVersion) {
+            ftruncate(fd, 0);
+            written = 0;
+            if (elen > 0 && BMWriteAll(fd, expect, (size_t)elen) > 0) written = (off_t)elen;
+        } else {
+            struct stat st;
+            if (fstat(fd, &st) == 0) {
+                if (st.st_size > 1024 * 1024) {
+                    ftruncate(fd, 0);
+                    written = 0;
+                } else {
+                    written = st.st_size;
+                }
             }
         }
     }
@@ -121,17 +165,10 @@ static void BMDebugLog(NSString *fmt, ...) {
     strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmv);
     NSString *entry = [NSString stringWithFormat:@"%s [BorderMarquee] %@\n", ts, line];
     NSData *data = [entry dataUsingEncoding:NSUTF8StringEncoding];
-    const uint8_t *bytes = (const uint8_t *)data.bytes;
-    size_t remain = data.length;
-    while (remain > 0) {
-        ssize_t n = write(fd, bytes, remain);
-        if (n <= 0) {   // 写失败：关闭，下次调用重开
-            close(fd);
-            fd = -1;
-            return;
-        }
-        bytes += n;
-        remain -= (size_t)n;
+    if (BMWriteAll(fd, data.bytes, data.length) < 0) {   // 写失败：关闭，下次调用重开
+        close(fd);
+        fd = -1;
+        return;
     }
     written += (off_t)data.length;
     if (written > 1024 * 1024) {
@@ -371,6 +408,7 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     CGFloat _siriBandImgRadius;
     CGFloat _siriBandImgBand;
     BOOL _siriBandImgInward;
+    BOOL _paused;               // 隐藏省电：已停动画，下次显示时 syncModeIfNeeded 需重启（即使模式未变）
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -703,7 +741,8 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
 - (void)syncModeIfNeeded {
     NSInteger mode = self.notifyActive ? 11 : 12;
     BOOL flash = self.forceFlash;
-    if (mode == _cachedMode && flash == _cachedForceFlash) return;
+    // 模式未变但处于暂停态（从隐藏恢复显示）也必须重启动画
+    if (mode == _cachedMode && flash == _cachedForceFlash && !_paused) return;
     _cachedMode = mode;
     _cachedForceFlash = flash;
     [self applyAppearance];
@@ -1183,6 +1222,7 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
 }
 
 - (void)restartAnimations {
+    _paused = NO;
     [_maskLayer removeAllAnimations];
     [_strokeLayer removeAllAnimations];
     [self removeAllSiriAnimations];
@@ -1246,8 +1286,9 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     [_strokeLayer addAnimation:hue forKey:BMStr("hueCycle")];
 }
 
-/// 停掉全部正在跑的动画（视图移除前调用，避免离屏后动画残留）
+/// 停掉全部正在跑的动画（隐藏 / 离屏前调用，避免后台空转）；视图保留不销毁
 - (void)pauseAnimations {
+    _paused = YES;
     [_maskLayer removeAllAnimations];
     [_strokeLayer removeAllAnimations];
     [self removeAllSiriAnimations];
@@ -1395,6 +1436,9 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     __weak id _fgSceneHandle;
     NSTimer *_fgVerifyTimer;
 }
+- (void)hideBorder;
+- (void)hideIsland;
+- (void)hideOverlay;
 @end
 
 static void BMTestNotifyCallback(CFNotificationCenterRef center, void *observer, CFStringRef name,
@@ -1601,9 +1645,9 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     NSInteger fgCount = BMCountExternalForegroundAppScenes();
     if (fgCount >= 0) {
         if (!fg) {
-            [self cancelForegroundVerify];
             if (fgCount > 0) {
                 // 仍有其它前台 App 场景（分屏关闭其一 / App 间切换）：保持在 App 内
+                [self cancelForegroundVerify];
                 if (_fgSceneHandle == handle) _fgSceneHandle = nil;
                 return;
             }
@@ -1612,8 +1656,13 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
             return;
         }
         _fgSceneHandle = handle;
+        if (_inForegroundApp) {
+            // 已在 App 内：不取消已排队的「回主屏复核」。
+            // 退出 App 瞬间若残留一条 fg=YES 事件，原先会 cancel 复核导致一直卡在 App 内态，
+            // 直到下一个无关事件才恢复显示（回主屏后追光流星晚几秒才出现）。
+            return;
+        }
         [self cancelForegroundVerify];
-        if (_inForegroundApp) return;
         _inForegroundApp = YES;
         BMDebugLog(BMStr("fg app 1 (fgScenes=%ld event=1)"), (long)fgCount);
         [self evaluateVisibility];
@@ -1644,7 +1693,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
 }
 
 - (void)scheduleForegroundVerify {
-    [self cancelForegroundVerify];
+    if (_fgVerifyTimer) return;   // 已有复核排队：不重置计时，避免被重复事件不断推迟
     _fgVerifyTimer = [NSTimer timerWithTimeInterval:0.25
                                              target:self
                                            selector:BMSel("verifyForegroundTimeout:")
@@ -1780,6 +1829,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     w.rootViewController = vc;
     w.hidden = YES;
     _overlayWindow = w;
+    BMDebugLog(BMStr("overlay window created"));
     return w;
 }
 
@@ -1844,15 +1894,12 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     return f;
 }
 
-/// 岛环挂载：显示规则与主灯带一致（主屏/锁屏常显，App 内隐藏，来消息跟着切 Siri 跑马灯）
+/// 岛环挂载：显示规则与主灯带一致（主屏/锁屏常显，App 内隐藏，来消息跟着切 Siri 跑马灯）。
+/// 隐藏只停动画 + hidden，保留视图与图层，下次显示直接复用
 - (void)syncIslandOverlay:(BOOL)show win:(BMOverlayWindow *)win {
     UIView *host = win.rootViewController.view ?: (UIView *)win;
     if (!show || !win || !host) {
-        if (_islandView) {
-            [_islandView pauseAnimations];
-            [_islandView removeFromSuperview];
-            _islandView = nil;
-        }
+        [self hideIsland];
         return;
     }
     if (!_islandView) {
@@ -1862,9 +1909,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     CGFloat width = [_islandView currentLineWidth];
     CGRect f = [self islandFrameInWindow:win lineWidth:width];
     if (CGRectIsEmpty(f)) {
-        [_islandView pauseAnimations];
-        [_islandView removeFromSuperview];
-        _islandView = nil;
+        [self hideIsland];
         return;
     }
     if (_islandView.superview != host) {
@@ -1874,27 +1919,29 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
         _islandView.frame = f;
     }
     [host bringSubviewToFront:_islandView];
+    _islandView.hidden = NO;
 }
 
-- (void)detachBorder {
+/// 隐藏主灯带：停动画 + hidden，视图 / 图层 / 路径 / SDF 遮罩全部保留，下次显示复用，不再重建
+- (void)hideBorder {
     if (_borderView) {
         [_borderView pauseAnimations];
-        [_borderView removeFromSuperview];
-        _borderView = nil;
+        _borderView.hidden = YES;
     }
 }
 
-- (void)detachIsland {
+/// 隐藏灵动岛环：同上，保留视图
+- (void)hideIsland {
     if (_islandView) {
         [_islandView pauseAnimations];
-        [_islandView removeFromSuperview];
-        _islandView = nil;
+        _islandView.hidden = YES;
     }
 }
 
-- (void)detachOverlay {
-    [self detachBorder];
-    [self detachIsland];
+/// 隐藏整个叠加层（App 内 / 夜间熄灯 / 关闭插件）：只暂停并隐藏窗口，不销毁任何对象
+- (void)hideOverlay {
+    [self hideBorder];
+    [self hideIsland];
     if (_overlayWindow) {
         _overlayWindow.hidden = YES;
     }
@@ -1911,7 +1958,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     BOOL lowFlash = [BMPrefs boolKey:kBMLowPowerFlash default:YES] && _lowPower;
 
     if (!show) {
-        [self detachOverlay];
+        [self hideOverlay];
         return;
     }
     BMOverlayWindow *win = [self overlayWindowIfNeeded];

@@ -47,6 +47,8 @@ extern const char *BMIslandScale;
 extern const char *BMIslandOffsetX;
 /// 灵动岛环上下微调（double，pt，-10 – 10）
 extern const char *BMIslandOffsetY;
+/// 调试日志开关（bool，默认开；关闭后不写 debug.log）
+extern const char *kBMEnableLog;
 
 @interface BMPrefs : NSObject
 

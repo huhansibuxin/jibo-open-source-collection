@@ -1,8 +1,8 @@
 # 季伯边框跑马灯（BorderMarquee）
 
-屏幕内边缘四周跑马灯带越狱插件（0.4.47）。灯带紧贴屏幕内边缘，圆角跟随屏幕曲率；覆盖层不拦截任何触控。
+屏幕内边缘四周跑马灯带越狱插件（0.4.48）。灯带紧贴屏幕内边缘，圆角跟随屏幕曲率；覆盖层不拦截任何触控。
 
-## 行为（0.4.47 定版）
+## 行为（0.4.48 定版）
 
 | 场景 | 显示 | 灯效 |
 | --- | --- | --- |
@@ -44,6 +44,7 @@
 | 低电量闪红 | `BMLowPowerFlash` | 开 / 关（≤20%，来消息流光期间不覆盖） |
 | 灵动岛环 | `BMIslandEnabled` + 大小 / 左右 / 上下微调 | 仅灵动岛机型竖屏生效，显示规则与主灯带一致 |
 | 测试按钮 | — | 发 Darwin 通知，立刻验证“切 Siri 跑马灯 → 倒计时恢复” |
+| 写入调试日志 | `BMEnableLog` | 开 / 关，默认开；关闭后完全不写 `debug.log` |
 
 已移除无效旧设置项：灯光模式（`BMMode`）、单色（`BMColor` / RGB 自定义）、彩虹渐变（`BMGradRainbow` / 起止色）、流水配色（`BMFlowScheme`）、通知颜色（`BMNotifyColor`）、常态显示（`BMTrigger`）、显示范围（`BMScope`）、全屏隐藏（`BMFullscreenHide`）、状态暂停滚动（`BMPauseOnState`）。
 
@@ -51,6 +52,7 @@
 
 ## 日志与构建
 
-- SpringBoard 侧日志：`/var/mobile/Library/BorderMarquee/debug.log`（roothide 设备读 `/rootfs/var/mobile/Library/BorderMarquee/debug.log`）。
+- SpringBoard 侧日志：`/var/mobile/Library/BorderMarquee/debug.log`（roothide 设备读 `/rootfs/var/mobile/Library/BorderMarquee/debug.log`）；首行带 `#BM 版本号`，升级新版本首次启动时自动清空上一版本旧日志；设置页「诊断 → 写入调试日志」可关闭。
+- 0.4.48 优化：叠加窗口 / 灯带 / 岛环常驻复用（隐藏只停动画 + `hidden`，不再每次回主屏、锁屏、来消息都销毁重建视图、路径与 SDF 遮罩）；回主屏复核不再被残留前台事件取消或重置；设置页移除原「关于」分组（本版更新内容、恢复默认设置、微信赞助码、QQ 群、添加作者源）。
 - 注入目标：仅 SpringBoard（`com.apple.springboard`）。系统：iOS 15.0 – 17.3.1。
 - CI：仓库根 `.github/workflows/build-bordermarquee.yml` 构建 roothide 包（`bordermarquee/` 子目录，Theos + Xcode 原生 arm64 + arm64e 切片），产物上传 GitHub Actions artifact。
