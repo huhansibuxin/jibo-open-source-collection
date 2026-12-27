@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.45";
+static NSString *const kBMCURRENTVersion = @"0.4.46";
 static BOOL bmChangelogPresented = NO;
 static BOOL BMPostPrefsChanged(void);
 
@@ -339,6 +339,10 @@ static BOOL BMPostPrefsChanged(void);
 
 - (void)showChangelog {
         NSString *text =
+        @"0.4.46\n"
+        @"· 修复 0.4.45 来消息 Siri 灯效完全不可见：距离场（SDF）计算漏了标准圆角矩形的 `- r`（圆角半径）项，边框处的深度恒为负（≈ -53pt），光带 alpha 被整体推到边框外变成全 0\n"
+        @"· 改为标准 SDF：dOut = outside + inside − r，边界深度 0（alpha ≈ 1.0 最浓）向内按 (1 − d / 24pt)² 连续淡到 0，灵动岛环同理向外淡出\n"
+        @"· 其余结构（12 色池、亮弧 dash 跑动、呼吸/漂移/爆发包络、触摸穿透）与 0.4.45 一致，未改动\n\n"
         @"0.4.45\n"
         @"· Siri 跑马灯边缘真正连续渐变：去掉「每圈各自描边 + 各自的阴影半径」叠加（多套不同衰减曲线叠在一起会露出竖条/台阶），改为 4 圈共用同一张距离场（SDF）alpha 遮罩\n"
         @"· 遮罩按到屏幕边缘的深度逐像素计算：最贴边 alpha = 1.0，向内按 (1 - d / 24pt)² 连续淡到 0，整条边单调平滑，宽度保持 24pt（随屏宽缩放）\n"

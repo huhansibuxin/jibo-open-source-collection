@@ -210,7 +210,7 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     return vals;
 }
 
-/// Siri 跑马灯 4 圈共用参数（0.4.45 连续渐变）：{0} = 底圈柔光（整圈），{1..3} = 三段亮弧（dash 门控跑动）
+/// Siri 跑马灯 4 圈共用参数（0.4.46 连续渐变）：{0} = 底圈柔光（整圈），{1..3} = 三段亮弧（dash 门控跑动）
 /// 4 圈共用同一张「贴边最浓 → 向内平滑淡出」的距离场 alpha 遮罩（每像素按到边缘的深度计算），
 /// 不再用多条描边 / 阴影叠加：alpha 沿法线单调连续衰减，物理上不可能出现台阶或竖条；
 /// 各圈只负责自己的色相（圆锥渐变）、亮弧门控、呼吸与跑动速度。
@@ -697,8 +697,10 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
             CGFloat oy = dy0 > 0.0 ? dy0 : 0.0;
             CGFloat outside = sqrt(ox * ox + oy * oy);
             CGFloat inside = MIN(MAX(dx0, dy0), 0.0);
-            CGFloat sdf = -(outside + inside);      // >0：在圆角矩形内部；<0：在外部
-            CGFloat depth = inward ? sdf : -sdf;    // 离光带起始边缘的深度（0 = 最浓处）
+            // 标准圆角矩形 SDF：dOut = outside + inside - r（外部 >0、边界 =0、内部 <0）
+            // 缺了 -r 会让边界处值恒为 -r（≈53pt 全负），光带 alpha 全被推到边框外→整条不可见
+            CGFloat dOut = outside + inside - r;
+            CGFloat depth = inward ? -dOut : dOut;  // 离光带起始边缘的深度（0 = 最浓处）
             uint8_t a = (uint8_t)lrint(BMSiriBandAlpha(depth, band) * 255.0);
             if (a > 0) {
                 row[px * 4 + 0] = a;   // 白色预乘 alpha
