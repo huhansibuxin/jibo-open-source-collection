@@ -23,8 +23,6 @@ extern const char *BMNotifyFlash;
 extern const char *kBMMeteorEnabled;
 /// 来消息流光停留时长（double，秒，1.0 – 15.0）
 extern const char *kBMNotifySeconds;
-/// 圆角半径（pt，0 = 跟随屏幕曲率自动计算，8 – 40 固定）
-extern const char *BMCornerRadius;
 /// 灵动岛跑马灯开关（bool，仅灵动岛机型有效）
 extern const char *BMIslandEnabled;
 /// 灵动岛环大小（double，0.7 – 1.5，按岛体基准尺寸缩放）

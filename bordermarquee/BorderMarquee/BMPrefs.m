@@ -13,7 +13,6 @@ const char *BMNotifyFlash     = "BMNotifyFlash";
 const char *kBMMeteorEnabled  = "BMMeteorEnabled";
 const char *kBMNotifySeconds  = "BMNotifySeconds";
 const char *kBMSiriWidth      = "BMSiriWidth";
-const char *BMCornerRadius    = "BMCornerRadius";
 const char *BMIslandEnabled   = "BMIslandEnabled";
 const char *BMIslandScale     = "BMIslandScale";
 const char *BMIslandOffsetX   = "BMIslandOffsetX";

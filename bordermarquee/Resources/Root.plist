@@ -208,32 +208,6 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>圆角填 0 表示跟随屏幕真实曲率。</string>
-			<key>label</key>
-			<string>形状与位置</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>0.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMCornerRadius</string>
-			<key>label</key>
-			<string>圆角 0=跟随屏幕</string>
-			<key>max</key>
-			<real>60.0</real>
-			<key>min</key>
-			<real>0.0</real>
-			<key>showValue</key>
-			<true/>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
 			<string>只对灵动岛机型有效。独立开关，显示规则与主灯带一致。</string>
 			<key>label</key>
 			<string>灵动岛</string>

@@ -92,7 +92,7 @@ static SEL BMSel(const char *s) {
 /// 调试日志：常驻 fd 直写（去掉每次 open/seek/close 与 NSLog 同步输出），单文件上限 1MB 自动截断。
 /// 开关 BMEnableLog 关闭时直接返回：不格式化、不建文件、不落盘。
 /// 文件首行写版本头 `#BM <版本>`；检测到版本变化（升级 / 重装新包）时清空上一个版本的旧日志。
-static const char *const kBMLogVersion = "0.4.52";
+static const char *const kBMLogVersion = "0.4.53";
 
 /// 常驻日志 fd：设置页关闭「写入调试日志」时由 BMCloseDebugLog 立即关闭，之后任何路径都不再写盘
 static int gBMLogFD = -1;
@@ -409,7 +409,6 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     NSInteger _cachedMode;       // 11 = Siri 跑马灯 / 12 = 七彩追光流星
     NSInteger _cachedDirection;
     CGFloat _cachedGlow;
-    CGFloat _cachedCornerRadius;
     CGFloat _cachedBrightness;
     BOOL _cachedMeteor;         // 追光流星开关偏好快照
     CGFloat _cachedSiriBand;    // Siri 光带宽度偏好快照
@@ -461,7 +460,6 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
         _cachedMode = -1;
         _cachedDirection = -1;
         _cachedGlow = -1;
-        _cachedCornerRadius = -1;
         _cachedBrightness = -1;
         _cachedSiriBand = -1;
         _siriBandDirty = NO;
@@ -517,13 +515,6 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     return 1.5;
 }
 
-- (CGFloat)currentCornerRadius {
-    CGFloat r = [BMPrefs doubleKey:BMCornerRadius default:0.0];
-    if (r < 0.0) r = 0.0;
-    if (r > 40.0) r = 40.0;
-    return r;
-}
-
 - (CGFloat)currentBrightness {
     CGFloat b = [BMPrefs doubleKey:BMBrightness default:1.0];
     if (b < 0.2) b = 0.2;
@@ -540,20 +531,16 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     CGFloat inset = [self currentEdgeInset] + width / 2.0;
     CGRect rect = CGRectInset(b, inset, inset);
     CGFloat minSide = MIN(rect.size.width, rect.size.height);
-    CGFloat fixedRadius = [self currentCornerRadius];
+    // 圆角固定跟随屏幕真实曲率（不再提供手动圆角设置）
     CGFloat radius = 0.0;
-    if (fixedRadius > 0.0) {
-        radius = fixedRadius;
+    CGFloat screenR = BMDisplayCornerRadius(0.0);
+    if (screenR > 0.0) {
+        // 描边中心线已相对屏幕边缘内缩 inset，内缩矩形的圆角要同比减掉这段距离
+        radius = screenR - inset;
     } else {
-        CGFloat screenR = BMDisplayCornerRadius(0.0);
-        if (screenR > 0.0) {
-            // 描边中心线已相对屏幕边缘内缩 inset，内缩矩形的圆角要同比减掉这段距离
-            radius = screenR - inset;
-        } else {
-            radius = minSide * 0.115;
-        }
-        if (radius < 12.0) radius = 12.0;
+        radius = minSide * 0.115;
     }
+    if (radius < 12.0) radius = 12.0;
     // 硬约束：2r 不得大于短边，否则 CGPathAddRoundedRect 在真机会断言崩溃
     radius = MIN(radius, minSide / 2.0);
     if (!isfinite(radius) || radius < 0.0) radius = 0.0;
@@ -604,13 +591,11 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     CGFloat speed = [BMPrefs doubleKey:kBMSpeed default:0.5];
     NSInteger direction = [BMPrefs intKey:kBMDirection default:0];
     CGFloat glow = [BMPrefs doubleKey:kBMGlow default:0.55];
-    CGFloat cornerRadius = [self currentCornerRadius];
     CGFloat brightness = [self currentBrightness];
     BOOL meteor = [BMPrefs boolKey:kBMMeteorEnabled default:YES];
     return (width != _cachedWidth || siriBand != _cachedSiriBand || speed != _cachedSpeed ||
             direction != _cachedDirection || glow != _cachedGlow ||
-            cornerRadius != _cachedCornerRadius || brightness != _cachedBrightness ||
-            meteor != _cachedMeteor);
+            brightness != _cachedBrightness || meteor != _cachedMeteor);
 }
 
 - (void)reloadConfig {
@@ -625,14 +610,12 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     CGFloat glow = [BMPrefs doubleKey:kBMGlow default:0.55];
     if (glow < 0.0) glow = 0.0;
     if (glow > 1.0) glow = 1.0;
-    CGFloat cornerRadius = [self currentCornerRadius];
     CGFloat brightness = [self currentBrightness];
     CGFloat siriBand = [self siriBandWidth];
     BOOL meteor = [BMPrefs boolKey:kBMMeteorEnabled default:YES];
 
     // 只有几何相关项变化才重算路径与 SDF 遮罩；仅速度 / 方向 / 光晕 / 亮度变化只重刷外观与动画
-    BOOL geometryChanged = (_cachedWidth < 0.0 || width != _cachedWidth ||
-                            cornerRadius != _cachedCornerRadius);
+    BOOL geometryChanged = (_cachedWidth < 0.0 || width != _cachedWidth);
     // 光带宽度变化只需重建 SDF 遮罩与门控描边宽度，不重算主路径；隐藏时先记脏，进 Siri 态再算
     if (siriBand != _cachedSiriBand) {
         _siriBandDirty = YES;
@@ -644,7 +627,6 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     _cachedMode = mode;
     _cachedDirection = direction;
     _cachedGlow = glow;
-    _cachedCornerRadius = cornerRadius;
     _cachedBrightness = brightness;
     _cachedMeteor = meteor;
 
@@ -1345,6 +1327,7 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     BOOL _notifyActive;
     __weak id _fgSceneHandle;
     NSTimer *_fgVerifyTimer;
+    NSInteger _fgVerifyZeros;         // 连续空集合复核次数：0.25s 二次确认，过滤 App 切换 / 锁屏过渡空窗
     CFAbsoluteTime _launchTime;      // BMManager 启动时刻（用于启动重放窗口）
     BOOL _bootReplayLogged;
 }
@@ -1524,6 +1507,11 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     if (_locked == v) return;
     _locked = v;
     BMDebugLog(BMStr("lock state %d"), v);
+    if (!v && !_inForegroundApp) {
+        // 解锁回到 App：系统前台事件可能延迟数秒才到，主动 0.25s 内核对一次，
+        // 在 App 内解锁时立刻恢复隐藏，不在 App 里误显示边框
+        [self scheduleForegroundVerify];
+    }
     [self evaluateVisibility];
 }
 
@@ -1587,6 +1575,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
         [_fgVerifyTimer invalidate];
         _fgVerifyTimer = nil;
     }
+    _fgVerifyZeros = 0;
 }
 
 - (void)scheduleForegroundVerify {
@@ -1603,9 +1592,23 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     if (timer != _fgVerifyTimer) return;
     _fgVerifyTimer = nil;
     NSInteger fgCount = BMCountExternalForegroundAppScenes();
-    if (fgCount < 0) return;
+    if (fgCount < 0) {
+        _fgVerifyZeros = 0;
+        return;
+    }
     BOOL inApp = (fgCount > 0);
-    if (inApp == _inForegroundApp) return;
+    if (inApp == _inForegroundApp) {
+        _fgVerifyZeros = 0;
+        return;
+    }
+    if (!inApp && _fgVerifyZeros == 0) {
+        // 第一次复核集合为空：可能只是 App 切换 / 启动 / 锁屏过渡瞬间，再等 0.25s 二次确认
+        _fgVerifyZeros = 1;
+        BMDebugLog(BMStr("fg verify defer (fgScenes=0)"));
+        [self scheduleForegroundVerify];
+        return;
+    }
+    _fgVerifyZeros = 0;
     _inForegroundApp = inApp;
     if (!inApp) _fgSceneHandle = nil;
     BMDebugLog(BMStr("fg verify %d (fgScenes=%ld)"), inApp, (long)fgCount);
