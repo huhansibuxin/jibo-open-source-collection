@@ -14,8 +14,9 @@
 //   - 主屏 / 锁屏：常显「七彩追光流星」（模式 12，单珠追逐 + 七色循环，每次启动随机起跑位置）
 //   - 进入前台 App：隐藏（含分屏 / 浮窗：只要还有前台 App 场景就不算回主屏）
 //   - 任意界面（主屏 / 锁屏 / App 内）来消息：切为「Siri 跑马灯」（模式 11，
-//     底圈乳白柔光 + 多段亮弧沿边框跑动：dash 相位滚动 + 12 色圆锥换色 + 亮度/线宽双通道呼吸
-//     + 触发爆发包络；每圈 = 1 条亮芯描边 + 沿描边自身模糊的阴影柔光，连续衰减无台阶），
+//     底圈整圈 + 三段亮弧沿边框跑动：dash 相位滚动 + 12 色圆锥换色 + 呼吸 + 触发爆发包络；
+//     所有圈共用同一张距离场 SDF alpha 遮罩：最贴边 alpha=1，向内按 (1-d/24pt)^2 连续淡出，
+//     天然单调无台阶、无竖条），
 //     停留 BMNotifySeconds（默认 8 秒）后恢复：主屏/锁屏回到追光流星，App 内隐藏
 //   - 多条消息在计时内再次到达：重新计时
 //   - 全部状态由精确事件驱动：
@@ -209,32 +210,28 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     return vals;
 }
 
-/// Siri 跑马灯 4 圈共用几何参数（0.4.44 去条纹）：{0} = 底圈柔光（整圈连续），{1..3} = 三段亮弧（dash 沿边框跑动）
-/// 每圈只保留「1 条亮芯描边 + 沿描边形状投影的高斯阴影」：
-/// 阴影不做 shadowPath（会按边框填充路径投影成整屏蒙层），Core Animation 自动按描边的 alpha 内容模糊，
-/// 得到从亮芯向内/外连续衰减的柔光，彻底没有同心多档描边的「一层一层」硬边。
+/// Siri 跑马灯 4 圈共用参数（0.4.45 连续渐变）：{0} = 底圈柔光（整圈），{1..3} = 三段亮弧（dash 门控跑动）
+/// 4 圈共用同一张「贴边最浓 → 向内平滑淡出」的距离场 alpha 遮罩（每像素按到边缘的深度计算），
+/// 不再用多条描边 / 阴影叠加：alpha 沿法线单调连续衰减，物理上不可能出现台阶或竖条；
+/// 各圈只负责自己的色相（圆锥渐变）、亮弧门控、呼吸与跑动速度。
 static const NSUInteger kBMSiriRingCount = 4;
-static const NSUInteger kBMSiriStrokeCount[4] = { 1, 1, 1, 1 };
-static const CGFloat kBMSiriBaseWidths[4][8] = {
-    { 6.0 },    // 底圈亮芯：细线 + 大阴影半径 → 整圈乳白柔光
-    { 4.6 },    // 亮弧 A：主灯带（最亮）
-    { 4.0 },    // 亮弧 B
-    { 3.4 }     // 亮弧 C：细快
-};
-static const CGFloat kBMSiriBaseAlphas[4][8] = {
-    { 0.95 },
-    { 1.00 },
-    { 1.00 },
-    { 1.00 }
-};
-/// 遮罩描边的阴影模糊半径（0.4.44）：沿描边连续衰减的光晕宽度，不产生同心台阶
-static const CGFloat kBMSiriGlowRadius[4] = { 12.0, 10.0, 9.0, 7.5 };
+static const CGFloat kBMSiriBandWidth = 24.0;     // 光带范围（pt，贴边向内淡出的宽度，随屏宽缩放）
 static const NSUInteger kBMSiriPaletteOffsets[4] = { 0, 3, 6, 9 };
 static const BOOL kBMSiriReverses[4] = { NO, NO, YES, NO };
-/// 色板白化比例：轻量白化只在光带内层做柔化，不把整屏洗白
-static const CGFloat kBMSiriWhitens[4] = { 0.18, 0.06, 0.06, 0.08 };
-/// 亮弧占整圈周长比例（0 = 整圈连续，不跑动）；弧段拉长减少暗区间断的「分明」感
+/// 色板白化比例：尽量保持贴边色彩纯度，仅底圈略柔化
+static const CGFloat kBMSiriWhitens[4] = { 0.06, 0.0, 0.0, 0.0 };
+/// 亮弧占整圈周长比例（0 = 整圈连续，不跑动）
 static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
+
+/// 渐变曲线：depth = 到外边缘的垂直/径向深度（pt），0 处最浓（1.0），到 band 处平滑归零。
+/// 用 (1 - t)^2 让最边缘最亮、向内衰减越来越缓（模拟光晕连续散开），不是分段常数。
+static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
+    if (!isfinite(depth) || band <= 0.0) return 0.0;
+    if (depth < 0.0) return 0.0;
+    if (depth >= band) return 0.0;
+    CGFloat t = 1.0 - depth / band;
+    return t * t;
+}
 
 #pragma mark - 边框灯条视图
 
@@ -629,37 +626,132 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
 
 #pragma mark - iOS 18 Siri 跑马灯（通知灯效，模式 11）
 
-/// 单圈：亮芯描边 + 沿描边形状的高斯阴影作柔光遮罩（连续衰减，无同心台阶）+ 独立圆锥渐变（12 色池循环，按 whiten 白化）
-- (CALayer *)siriRingWithWidths:(const CGFloat *)widths
-                         alphas:(const CGFloat *)alphas
-                          count:(NSUInteger)count
-                        glowRadius:(CGFloat)glowRadius
-                  paletteOffset:(NSUInteger)paletteOffset
-                        reverse:(BOOL)reverse
-                         whiten:(CGFloat)whiten {
+/// 位图数据释放回调（CGDataProvider 接管 SDF 像素缓冲）
+static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
+    free((void *)data);
+}
+
+/// 光带基准矩形（默认：屏幕边框，沿 path 外扩回屏幕边缘后向内淡出）；
+/// 子类 BMIslandView 覆盖为胶囊 path 本身并向外淡出
+- (BOOL)siriBandFadesOutward {
+    return NO;
+}
+
+- (CGRect)siriBandEdgeRectWithRadius:(CGFloat *)radiusOut {
+    CGFloat pr = 0.0, w = 0.0;
+    CGRect rect = [self computeLayoutRectWithRadius:&pr width:&w];
+    CGFloat inset = [self currentEdgeInset] + w / 2.0;
+    CGRect edge = CGRectInset(rect, -inset, -inset);
+    CGFloat r = pr + inset;
+    CGFloat minSide = MIN(edge.size.width, edge.size.height);
+    r = MIN(r, minSide / 2.0);
+    if (!isfinite(r) || r < 0.0) r = 0.0;
+    if (radiusOut) *radiusOut = r;
+    return edge;
+}
+
+/// 共用渐变遮罩：按圆角矩形边缘距离场逐像素算 alpha——边缘处 1，向内按 (1 - d/band)^2 连续淡到 0。
+/// 这是「最边缘浓、依次变淡」的纯数学渐变：只与到边缘的深度有关，整屏单调连续，没有任何分段/叠加台阶。
+/// 以 1x 渲染（柔光对分辨率不敏感），同一几何只算一次并缓存（屏幕边框与灵动岛环共用）。
+- (UIImage *)siriBandImageForBounds:(CGRect)b
+                           edgeRect:(CGRect)er
+                             radius:(CGFloat)R
+                               band:(CGFloat)band
+                             inward:(BOOL)inward {
+    if (b.size.width < 4.0 || b.size.height < 4.0 || er.size.width < 2.0 || er.size.height < 2.0 || band <= 0.2) return nil;
+    CGFloat r = MIN(R, MIN(er.size.width, er.size.height) / 2.0);
+    if (!isfinite(r) || r < 0.0) r = 0.0;
+
+    NSString *key = [NSString stringWithFormat:@"%.1f,%.1f,%.1fx%.1f|%.2f,%.2f,%.2fx%.2f|%.2f|%.2f|%d",
+                     b.origin.x, b.origin.y, b.size.width, b.size.height,
+                     er.origin.x, er.origin.y, er.size.width, er.size.height, r, band, inward ? 1 : 0];
+    static NSMutableDictionary *cache = nil;
+    if (cache == nil) cache = [NSMutableDictionary dictionary];
+    UIImage *cached = cache[key];
+    if (cached != nil) return cached;
+
+    size_t pw = (size_t)lrint(ceil(b.size.width));
+    size_t ph = (size_t)lrint(ceil(b.size.height));
+    if (pw < 1 || ph < 1 || pw > 3000 || ph > 4000) return nil;
+    size_t stride = pw * 4;
+    uint8_t *buf = calloc(ph, stride);
+    if (buf == NULL) return nil;
+
+    CGFloat halfW = er.size.width * 0.5;
+    CGFloat halfH = er.size.height * 0.5;
+    CGFloat cx = er.origin.x + halfW;
+    CGFloat cy = er.origin.y + halfH;
+    CGFloat ex = halfW - r;
+    CGFloat ey = halfH - r;
+    if (ex < 0.0) ex = 0.0;
+    if (ey < 0.0) ey = 0.0;
+
+    for (size_t py = 0; py < ph; py++) {
+        CGFloat y = b.origin.y + (CGFloat)py + 0.5;
+        CGFloat dy0 = fabs(y - cy) - ey;
+        uint8_t *row = buf + py * stride;
+        for (size_t px = 0; px < pw; px++) {
+            CGFloat x = b.origin.x + (CGFloat)px + 0.5;
+            CGFloat dx0 = fabs(x - cx) - ex;
+            CGFloat ox = dx0 > 0.0 ? dx0 : 0.0;
+            CGFloat oy = dy0 > 0.0 ? dy0 : 0.0;
+            CGFloat outside = sqrt(ox * ox + oy * oy);
+            CGFloat inside = MIN(MAX(dx0, dy0), 0.0);
+            CGFloat sdf = -(outside + inside);      // >0：在圆角矩形内部；<0：在外部
+            CGFloat depth = inward ? sdf : -sdf;    // 离光带起始边缘的深度（0 = 最浓处）
+            uint8_t a = (uint8_t)lrint(BMSiriBandAlpha(depth, band) * 255.0);
+            if (a > 0) {
+                row[px * 4 + 0] = a;   // 白色预乘 alpha
+                row[px * 4 + 1] = a;
+                row[px * 4 + 2] = a;
+                row[px * 4 + 3] = a;
+            }
+        }
+    }
+
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, buf, ph * stride, BMSiriBandReleaseData);
+    CGImageRef cg = CGImageCreate(pw, ph, 8, 32, stride, cs,
+                                  kCGBitmapByteOrderDefault | kCGImageAlphaPremultipliedLast,
+                                  provider, NULL, false, kCGRenderingIntentDefault);
+    CGColorSpaceRelease(cs);
+    CGDataProviderRelease(provider);
+    if (cg == NULL) return nil;   // provider 释放时已回收 buf
+
+    UIImage *img = [UIImage imageWithCGImage:cg scale:1.0 orientation:UIImageOrientationUp];
+    CGImageRelease(cg);
+    if (img != nil) {
+        if (cache.count > 12) [cache removeAllObjects];
+        cache[key] = img;
+    }
+    return img;
+}
+
+/// 单圈：共用 SDF 渐变遮罩（bandLayer.contents = 渐变图，bandLayer.mask = dash 门控粗描边）
+/// + 独立圆锥渐变（12 色池循环，按 whiten 白化）。各圈不再有各自的宽度/阴影，叠加后仍是同一条连续渐变。
+- (CALayer *)siriRingWithPaletteOffset:(NSUInteger)paletteOffset
+                              reverse:(BOOL)reverse
+                               whiten:(CGFloat)whiten {
     CALayer *ring = [CALayer layer];
     ring.frame = self.bounds;
 
-    CALayer *mask = [CALayer layer];
-    mask.frame = self.bounds;
-    for (NSUInteger i = 0; i < count; i++) {
-        CAShapeLayer *stroke = [CAShapeLayer layer];
-        stroke.frame = self.bounds;
-        stroke.fillColor = [UIColor clearColor].CGColor;
-        stroke.strokeColor = [UIColor colorWithWhite:1.0 alpha:alphas[i]].CGColor;
-        stroke.lineWidth = widths[i];
-        stroke.lineCap = kCALineCapRound;
-        stroke.lineJoin = kCALineJoinRound;
-        stroke.path = _maskLayer.path;
-        // 柔光：只设 shadow 参数、绝不给 shadowPath（shadowPath 会按边框填充路径投影 = 整屏蒙层），
-        // 让 Core Animation 按描边内容自身模糊，得到沿边框连续衰减的朦胧光带，消除多档描边的「一层一层」横纹
-        stroke.shadowColor = [UIColor whiteColor].CGColor;
-        stroke.shadowOffset = CGSizeZero;
-        stroke.shadowOpacity = 0.95;
-        stroke.shadowRadius = glowRadius;
-        [mask addSublayer:stroke];
-    }
-    ring.mask = mask;
+    CALayer *maskWrap = [CALayer layer];
+    maskWrap.frame = self.bounds;
+
+    CAShapeLayer *gate = [CAShapeLayer layer];
+    gate.frame = self.bounds;
+    gate.fillColor = [UIColor clearColor].CGColor;
+    gate.strokeColor = [UIColor whiteColor].CGColor;
+    gate.lineCap = kCALineCapButt;   // 门控只负责整条光带的通断，平头避免端帽把亮弧拉长
+    gate.lineJoin = kCALineJoinRound;
+
+    CALayer *band = [CALayer layer];
+    band.frame = self.bounds;
+    band.contentsGravity = kCAGravityResize;
+    band.contentsScale = 1.0;
+    band.mask = gate;
+    [maskWrap addSublayer:band];
+    ring.mask = maskWrap;
 
     CGRect b = self.bounds;
     CGFloat diag = sqrt(b.size.width * b.size.width + b.size.height * b.size.height);
@@ -675,6 +767,14 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
     return ring;
 }
 
+/// 取圈内的 dash 门控描边（ring → maskWrap → band → mask）
+- (CAShapeLayer *)siriGateForRing:(CALayer *)ring {
+    CALayer *wrap = ring.mask;
+    CALayer *band = wrap.sublayers.firstObject;
+    CALayer *gate = band.mask;
+    return [gate isKindOfClass:[CAShapeLayer class]] ? (CAShapeLayer *)gate : nil;
+}
+
 - (void)buildSiriLayersIfNeeded {
     if (_siriRoot != nil) return;
 
@@ -686,13 +786,9 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
     NSMutableArray<CALayer *> *rings = [NSMutableArray arrayWithCapacity:kBMSiriRingCount];
     NSMutableArray<CAGradientLayer *> *grads = [NSMutableArray arrayWithCapacity:kBMSiriRingCount];
     for (NSUInteger i = 0; i < kBMSiriRingCount; i++) {
-        CALayer *ring = [self siriRingWithWidths:kBMSiriBaseWidths[i]
-                                         alphas:kBMSiriBaseAlphas[i]
-                                          count:kBMSiriStrokeCount[i]
-                                     glowRadius:kBMSiriGlowRadius[i]
-                                  paletteOffset:kBMSiriPaletteOffsets[i]
-                                        reverse:kBMSiriReverses[i]
-                                         whiten:kBMSiriWhitens[i]];
+        CALayer *ring = [self siriRingWithPaletteOffset:kBMSiriPaletteOffsets[i]
+                                               reverse:kBMSiriReverses[i]
+                                                whiten:kBMSiriWhitens[i]];
         [rings addObject:ring];
         [_siriRoot addSublayer:ring];
         for (CALayer *sub in ring.sublayers) {
@@ -708,34 +804,6 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
     [self syncSiriGeometry];
 }
 
-- (void)applySiriGeometryToRing:(CALayer *)ring
-                     baseWidths:(const CGFloat *)baseWidths
-                          count:(NSUInteger)count
-                     glowRadius:(CGFloat)glowRadius
-                          scale:(CGFloat)scale
-                          frame:(CGRect)b
-                      gradFrame:(CGRect)gradFrame {
-    if (ring == nil) return;
-    ring.frame = b;
-    CALayer *mask = ring.mask;
-    if (mask) {
-        mask.frame = b;
-        NSArray *subs = mask.sublayers;
-        for (NSUInteger i = 0; i < subs.count && i < count; i++) {
-            CAShapeLayer *s = (CAShapeLayer *)subs[i];
-            s.frame = b;
-            s.lineWidth = baseWidths[i] * scale;
-            s.shadowRadius = glowRadius * scale;
-            s.path = _maskLayer.path;
-        }
-    }
-    for (CALayer *sub in ring.sublayers) {
-        if ([sub isKindOfClass:[CAGradientLayer class]]) {
-            sub.frame = gradFrame;
-        }
-    }
-}
-
 /// 亮弧 dash 长度跟随周长（底圈保持整圈连续）：亮弧 = dash + 剩余间隙，
 /// 相位每滚过 1 个周长正好无缝循环一圈。
 - (void)applySiriDashPatterns {
@@ -743,22 +811,18 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
     CGFloat perimeter = [self perimeter];
     if (!isfinite(perimeter) || perimeter <= 1.0) return;
     for (NSUInteger i = 0; i < _siriRings.count && i < kBMSiriRingCount; i++) {
-        CALayer *mask = _siriRings[i].mask;
+        CAShapeLayer *gate = [self siriGateForRing:_siriRings[i]];
+        if (gate == nil) continue;
         CGFloat ratio = kBMSiriDashRatios[i];
-        for (NSUInteger k = 0; k < mask.sublayers.count && k < kBMSiriStrokeCount[i]; k++) {
-            CALayer *sub = mask.sublayers[k];
-            if (![sub isKindOfClass:[CAShapeLayer class]]) continue;
-            CAShapeLayer *stroke = (CAShapeLayer *)sub;
-            if (ratio <= 0.0) {
-                stroke.lineDashPattern = nil;
-                continue;
-            }
-            CGFloat dash = perimeter * ratio;
-            if (dash < 8.0) dash = 8.0;
-            CGFloat gap = perimeter - dash;
-            if (gap < 1.0) gap = 1.0;
-            stroke.lineDashPattern = @[ @(dash), @(gap) ];
+        if (ratio <= 0.0) {
+            gate.lineDashPattern = nil;
+            continue;
         }
+        CGFloat dash = perimeter * ratio;
+        if (dash < 8.0) dash = 8.0;
+        CGFloat gap = perimeter - dash;
+        if (gap < 1.0) gap = 1.0;
+        gate.lineDashPattern = @[ @(dash), @(gap) ];
     }
 }
 
@@ -776,14 +840,41 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
     if (!isfinite(wscale) || wscale < 0.12) wscale = 0.12;
     if (wscale > 1.0) wscale = 1.0;
 
+    CGFloat bandW = kBMSiriBandWidth * wscale;
+    CGFloat edgeR = 0.0;
+    CGRect edgeRect = [self siriBandEdgeRectWithRadius:&edgeR];
+    BOOL inward = ![self siriBandFadesOutward];
+    UIImage *bandImg = [self siriBandImageForBounds:b edgeRect:edgeRect radius:edgeR band:bandW inward:inward];
+    CGImageRef bandCG = bandImg.CGImage;
+    CGFloat gateW = 2.0 * (bandW + 12.0);
+
     for (NSUInteger i = 0; i < _siriRings.count && i < kBMSiriRingCount; i++) {
-        [self applySiriGeometryToRing:_siriRings[i]
-                           baseWidths:kBMSiriBaseWidths[i]
-                                count:kBMSiriStrokeCount[i]
-                           glowRadius:kBMSiriGlowRadius[i]
-                                scale:wscale
-                                frame:b
-                            gradFrame:gradFrame];
+        CALayer *ring = _siriRings[i];
+        ring.frame = b;
+        CALayer *wrap = ring.mask;
+        if (wrap != nil) {
+            wrap.frame = b;
+            CALayer *band = wrap.sublayers.firstObject;
+            if (band != nil) {
+                band.frame = b;
+                if (bandCG != NULL) {
+                    band.contents = (__bridge id)bandCG;
+                    band.contentsScale = 1.0;
+                }
+                CALayer *gate = band.mask;
+                if ([gate isKindOfClass:[CAShapeLayer class]]) {
+                    CAShapeLayer *g = (CAShapeLayer *)gate;
+                    g.frame = b;
+                    g.path = _maskLayer.path;
+                    g.lineWidth = gateW;
+                }
+            }
+        }
+        for (CALayer *sub in ring.sublayers) {
+            if ([sub isKindOfClass:[CAGradientLayer class]]) {
+                sub.frame = gradFrame;
+            }
+        }
     }
     [self applySiriDashPatterns];
 }
@@ -795,16 +886,18 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
     _siriRoot.hidden = NO;
 }
 
-/// 清掉全部 Siri 圈上的动画：容器 / 每圈 / 遮罩子层 / 圆锥渐变逐层清
+/// 清掉全部 Siri 圈上的动画：容器 / 每圈 / 遮罩包装 / 光带层 / dash 门控 / 圆锥渐变逐层清
 /// （mask 是挂在 ring.mask 的独立图层树，子层动画不会随 ring removeAllAnimations 一起停）
 - (void)removeAllSiriAnimations {
     [_siriRoot removeAllAnimations];
     for (NSUInteger i = 0; i < _siriRings.count; i++) {
         CALayer *ring = _siriRings[i];
         [ring removeAllAnimations];
-        CALayer *mask = ring.mask;
-        [mask removeAllAnimations];
-        for (CALayer *s in mask.sublayers) [s removeAllAnimations];
+        CALayer *wrap = ring.mask;
+        [wrap removeAllAnimations];
+        CALayer *band = wrap.sublayers.firstObject;
+        [band removeAllAnimations];
+        [band.mask removeAllAnimations];
         for (CALayer *sub in ring.sublayers) [sub removeAllAnimations];
         if (i < _siriGrads.count) [_siriGrads[i] removeAllAnimations];
     }
@@ -820,8 +913,8 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
 ///   1) 圆锥渐变整体旋转 → 色相绕屏流动
 ///   2) 渐变层椭圆游走 → 光心漂移，色块分布不规则（液态感）
 ///   3) 透明度关键帧呼吸（非正弦：吸气陡、呼气缓，叠 1.7 倍频小起伏）
-///   4) 遮罩线宽同周期脉动，相位滞后 lagSec → 先亮后胀、先暗后收，形成呼吸感
-///   5) lapDuration > 0：遮罩 dash 相位沿边框匀速滚动 → 亮弧跑马灯（随机起始相位，不同弧长/速度/方向）
+///   4) lapDuration > 0：dash 门控描边相位沿边框匀速滚动 → 亮弧跑马灯（随机起始相位，不同弧长/速度/方向）
+/// 光带 alpha 渐变本身是固定共用的 SDF 遮罩（贴边 1 → 向内连续到 0），不再逐圈改线宽/阴影半径。
 - (void)animateSiriRing:(CALayer *)ring
                gradient:(CAGradientLayer *)grad
            spinDuration:(CGFloat)spinDuration
@@ -829,15 +922,14 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
                  wobble:(CGFloat)wobble
            breathPeriod:(CGFloat)period
               breathMin:(CGFloat)breathMin
-               widthLag:(CGFloat)lagSec
-         widthMinFactor:(CGFloat)wMin
-         widthMaxFactor:(CGFloat)wMax
             lapDuration:(CGFloat)lapDuration {
     if (grad == nil || ring == nil || period <= 0.0) return;
     [grad removeAllAnimations];
     [ring removeAllAnimations];
-    CALayer *ringMask = ring.mask;
-    for (CALayer *s in ringMask.sublayers) [s removeAllAnimations];
+    CALayer *wrap = ring.mask;
+    [wrap removeAllAnimations];
+    CAShapeLayer *gate = [self siriGateForRing:ring];
+    [gate removeAllAnimations];
 
     // 1) 色相绕屏流动
     CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:BMStr("transform.rotation.z")];
@@ -883,60 +975,20 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
     breath.removedOnCompletion = NO;
     [ring addAnimation:breath forKey:BMStr("siriBreath")];
 
-    // 4) 线宽呼吸：与亮度同周期、相位滞后 lagSec；各档线宽按基准等比缩放
-    CGFloat lagPhase = lagSec / period;
-    NSArray<NSNumber *> *widthVals = BMSiriBreathValues(wMin, wMax, kSamples, lagPhase, 0.04);
-    for (CALayer *sub in ringMask.sublayers) {
-        if (![sub isKindOfClass:[CAShapeLayer class]]) continue;
-        CAShapeLayer *stroke = (CAShapeLayer *)sub;
-        CGFloat baseLW = stroke.lineWidth;
-        if (!isfinite(baseLW) || baseLW <= 0.0) continue;
-        NSMutableArray<NSNumber *> *values = [NSMutableArray arrayWithCapacity:widthVals.count];
-        for (NSNumber *f in widthVals) [values addObject:@(baseLW * f.doubleValue)];
-        CAKeyframeAnimation *line = [CAKeyframeAnimation animationWithKeyPath:BMStr("lineWidth")];
-        line.values = values;
-        line.keyTimes = times;
-        line.duration = period;
-        line.repeatCount = HUGE_VALF;
-        line.calculationMode = kCAAnimationLinear;
-        line.removedOnCompletion = NO;
-        [stroke addAnimation:line forKey:BMStr("siriLineBreath")];
-
-        // 柔光同步呼吸：阴影半径随线宽同周期脉动，光晕「先亮后胀」更接近 Siri
-        CGFloat baseSR = stroke.shadowRadius;
-        if (isfinite(baseSR) && baseSR > 0.0) {
-            NSMutableArray<NSNumber *> *srVals = [NSMutableArray arrayWithCapacity:widthVals.count];
-            for (NSNumber *f in widthVals) [srVals addObject:@(baseSR * f.doubleValue)];
-            CAKeyframeAnimation *glow = [CAKeyframeAnimation animationWithKeyPath:BMStr("shadowRadius")];
-            glow.values = srVals;
-            glow.keyTimes = times;
-            glow.duration = period;
-            glow.repeatCount = HUGE_VALF;
-            glow.calculationMode = kCAAnimationLinear;
-            glow.removedOnCompletion = NO;
-            [stroke addAnimation:glow forKey:BMStr("siriGlowBreath")];
-        }
-    }
-
-    // 5) 亮弧跑动：dash 相位匀速滚过整圈周长；每段弧随机起始相位，多段不同速不对齐
-    if (lapDuration > 0.0) {
+    // 4) 亮弧跑动：dash 门控相位匀速滚过整圈周长；每段弧随机起始相位，多段不同速不对齐
+    if (lapDuration > 0.0 && gate != nil) {
         CGFloat perimeter = [self perimeter];
-        if (isfinite(perimeter) && perimeter > 1.0) {
+        if (isfinite(perimeter) && perimeter > 1.0 && gate.lineDashPattern.count >= 2) {
             CGFloat start = ((CGFloat)arc4random_uniform(10000) / 10000.0) * perimeter;
             CGFloat delta = clockwise ? perimeter : -perimeter;
-            for (CALayer *sub in ringMask.sublayers) {
-                if (![sub isKindOfClass:[CAShapeLayer class]]) continue;
-                CAShapeLayer *stroke = (CAShapeLayer *)sub;
-                if (stroke.lineDashPattern.count < 2) continue;
-                CABasicAnimation *dash = [CABasicAnimation animationWithKeyPath:BMStr("lineDashPhase")];
-                dash.fromValue = @(start);
-                dash.toValue = @(start + delta);
-                dash.duration = lapDuration;
-                dash.repeatCount = HUGE_VALF;
-                dash.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
-                dash.removedOnCompletion = NO;
-                [stroke addAnimation:dash forKey:BMStr("siriDashScroll")];
-            }
+            CABasicAnimation *dash = [CABasicAnimation animationWithKeyPath:BMStr("lineDashPhase")];
+            dash.fromValue = @(start);
+            dash.toValue = @(start + delta);
+            dash.duration = lapDuration;
+            dash.repeatCount = HUGE_VALF;
+            dash.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+            dash.removedOnCompletion = NO;
+            [gate addAnimation:dash forKey:BMStr("siriDashScroll")];
         }
     }
 }
@@ -974,25 +1026,21 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
     [self animateSiriRing:_siriRings[0] gradient:_siriGrads[0]
              spinDuration:19.0 clockwise:YES wobble:0.045
              breathPeriod:4.0 breathMin:0.56
-                 widthLag:0.20 widthMinFactor:0.94 widthMaxFactor:1.08
               lapDuration:0.0];
-    // 亮弧 A：主灯带，占 30% 周长，顺时针 3.2s 一圈
+    // 亮弧 A：主灯带，占 38% 周长，顺时针 3.2s 一圈
     [self animateSiriRing:_siriRings[1] gradient:_siriGrads[1]
              spinDuration:10.0 clockwise:YES wobble:0.035
              breathPeriod:2.4 breathMin:0.62
-                 widthLag:0.10 widthMinFactor:0.88 widthMaxFactor:1.14
               lapDuration:3.2];
-    // 亮弧 B：占 22%，逆时针 4.4s 一圈，与主弧对向交汇
+    // 亮弧 B：占 28%，逆时针 4.4s 一圈，与主弧对向交汇
     [self animateSiriRing:_siriRings[2] gradient:_siriGrads[2]
              spinDuration:13.0 clockwise:NO wobble:0.055
              breathPeriod:2.9 breathMin:0.58
-                 widthLag:0.12 widthMinFactor:0.86 widthMaxFactor:1.16
               lapDuration:4.4];
-    // 亮弧 C：细快弧，占 15%，顺时针 2.3s 一圈
+    // 亮弧 C：细快弧，占 20%，顺时针 2.3s 一圈
     [self animateSiriRing:_siriRings[3] gradient:_siriGrads[3]
              spinDuration:8.0 clockwise:YES wobble:0.030
              breathPeriod:1.9 breathMin:0.66
-                 widthLag:0.08 widthMinFactor:0.90 widthMaxFactor:1.12
               lapDuration:2.3];
     [self playSiriPop];
 }
@@ -1135,6 +1183,15 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
     CGFloat r = rect.size.height / 2.0;
     CGFloat straight = MAX(0.0, rect.size.width - 2.0 * r);
     return 2.0 * straight + 2.0 * (CGFloat)M_PI * r;
+}
+
+/// 岛环 Siri 光晕沿胶囊边缘向外淡出（岛内是挖孔不可见区域）
+- (BOOL)siriBandFadesOutward {
+    return YES;
+}
+
+- (CGRect)siriBandEdgeRectWithRadius:(CGFloat *)radiusOut {
+    return [self computeLayoutRectWithRadius:radiusOut width:NULL];
 }
 
 @end

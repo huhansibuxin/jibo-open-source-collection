@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.44";
+static NSString *const kBMCURRENTVersion = @"0.4.45";
 static BOOL bmChangelogPresented = NO;
 static BOOL BMPostPrefsChanged(void);
 
@@ -339,6 +339,10 @@ static BOOL BMPostPrefsChanged(void);
 
 - (void)showChangelog {
         NSString *text =
+        @"0.4.45\n"
+        @"· Siri 跑马灯边缘真正连续渐变：去掉「每圈各自描边 + 各自的阴影半径」叠加（多套不同衰减曲线叠在一起会露出竖条/台阶），改为 4 圈共用同一张距离场（SDF）alpha 遮罩\n"
+        @"· 遮罩按到屏幕边缘的深度逐像素计算：最贴边 alpha = 1.0，向内按 (1 - d / 24pt)² 连续淡到 0，整条边单调平滑，宽度保持 24pt（随屏宽缩放）\n"
+        @"· 亮弧跑动改由门控描边的 lineDashPhase 驱动，色相/呼吸/漂移/爆发包络保留；屏幕中央完全透明，不遮挡触摸\n\n"
         @"0.4.44\n"
         @"· 消除边缘「一层一层」横纹：每圈由 6–8 档同心描边（半透明叠加会露出硬边阶跃）改为「1 条亮芯描边 + 沿描边自身模糊的高斯阴影」\n"
         @"· 阴影不指定 shadowPath（避免按边框填充路径投成整屏蒙层），Core Animation 按描边 alpha 自动模糊，向内连续衰减成朦胧光晕\n"
