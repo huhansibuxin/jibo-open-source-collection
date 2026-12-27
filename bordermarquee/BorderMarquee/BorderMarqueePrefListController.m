@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.43";
+static NSString *const kBMCURRENTVersion = @"0.4.44";
 static BOOL bmChangelogPresented = NO;
 static BOOL BMPostPrefsChanged(void);
 
@@ -339,6 +339,10 @@ static BOOL BMPostPrefsChanged(void);
 
 - (void)showChangelog {
         NSString *text =
+        @"0.4.44\n"
+        @"· 消除边缘「一层一层」横纹：每圈由 6–8 档同心描边（半透明叠加会露出硬边阶跃）改为「1 条亮芯描边 + 沿描边自身模糊的高斯阴影」\n"
+        @"· 阴影不指定 shadowPath（避免按边框填充路径投成整屏蒙层），Core Animation 按描边 alpha 自动模糊，向内连续衰减成朦胧光晕\n"
+        @"· 光晕半径随线宽同步呼吸（底圈 12pt / 主弧 10pt / 副弧 9pt / 细弧 7.5pt，随几何缩放），屏幕中央保持透明\n\n"
         @"0.4.43\n"
         @"· 修复 Siri 灯效整屏蒙层：移除遮罩描边上的 shadow/shadowPath——边框路径是整块屏幕的填充区域，阴影按填充投影等于给全屏铺了半透明层，导致圆锥渐变在屏幕中央显示成彩色云雾\n"
         @"· 移除后光带只由 6–8 档同心描边在边缘带内羽化，屏幕中央完全透明，只保留四周边缘特效\n\n"

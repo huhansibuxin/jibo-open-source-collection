@@ -15,7 +15,8 @@
 //   - 进入前台 App：隐藏（含分屏 / 浮窗：只要还有前台 App 场景就不算回主屏）
 //   - 任意界面（主屏 / 锁屏 / App 内）来消息：切为「Siri 跑马灯」（模式 11，
 //     底圈乳白柔光 + 多段亮弧沿边框跑动：dash 相位滚动 + 12 色圆锥换色 + 亮度/线宽双通道呼吸
-//     + 触发爆发包络；每圈 6–8 档同心描边羽化 + 外缘白晕，光带朦胧），停留 BMNotifySeconds（默认 8 秒）后恢复：主屏/锁屏回到追光流星，App 内隐藏
+//     + 触发爆发包络；每圈 = 1 条亮芯描边 + 沿描边自身模糊的阴影柔光，连续衰减无台阶），
+//     停留 BMNotifySeconds（默认 8 秒）后恢复：主屏/锁屏回到追光流星，App 内隐藏
 //   - 多条消息在计时内再次到达：重新计时
 //   - 全部状态由精确事件驱动：
 //       通知      → BBServer _addBulletin:
@@ -208,23 +209,26 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     return vals;
 }
 
-/// Siri 跑马灯 4 圈共用几何参数（0.4.41 柔化）：{0} = 底圈柔光（整圈连续），{1..3} = 三段亮弧（dash 沿边框跑动）
-/// 每圈由 6–8 档同心描边叠成：宽度递增、透明度平滑递减，把原来的 4–5 档「台阶」拉成连续羽化，
-/// 光带从亮芯到外晕无硬边，视觉上不再是一段段分明的条带
+/// Siri 跑马灯 4 圈共用几何参数（0.4.44 去条纹）：{0} = 底圈柔光（整圈连续），{1..3} = 三段亮弧（dash 沿边框跑动）
+/// 每圈只保留「1 条亮芯描边 + 沿描边形状投影的高斯阴影」：
+/// 阴影不做 shadowPath（会按边框填充路径投影成整屏蒙层），Core Animation 自动按描边的 alpha 内容模糊，
+/// 得到从亮芯向内/外连续衰减的柔光，彻底没有同心多档描边的「一层一层」硬边。
 static const NSUInteger kBMSiriRingCount = 4;
-static const NSUInteger kBMSiriStrokeCount[4] = { 8, 6, 6, 6 };
+static const NSUInteger kBMSiriStrokeCount[4] = { 1, 1, 1, 1 };
 static const CGFloat kBMSiriBaseWidths[4][8] = {
-    { 36.0, 29.0, 22.5, 16.5, 11.5,  7.5, 4.8, 2.6 },   // 底圈：贴边乳白柔光 → 内芯（范围对齐 0.4.40 边缘带）
-    { 32.0, 24.5, 17.5, 11.5,  7.2,  4.0 },              // 亮弧 A：主灯带（最宽最亮，贴边）
-    { 27.0, 20.5, 15.0, 10.0,  6.0,  3.2 },              // 亮弧 B
-    { 23.0, 17.5, 12.5,  8.5,  5.0,  2.8 }               // 亮弧 C：细快
+    { 6.0 },    // 底圈亮芯：细线 + 大阴影半径 → 整圈乳白柔光
+    { 4.6 },    // 亮弧 A：主灯带（最亮）
+    { 4.0 },    // 亮弧 B
+    { 3.4 }     // 亮弧 C：细快
 };
 static const CGFloat kBMSiriBaseAlphas[4][8] = {
-    { 0.05, 0.07, 0.10, 0.14, 0.20, 0.30, 0.48, 0.76 },
-    { 0.08, 0.12, 0.20, 0.34, 0.62, 1.00 },
-    { 0.08, 0.12, 0.20, 0.34, 0.62, 1.00 },
-    { 0.08, 0.12, 0.20, 0.34, 0.62, 1.00 }
+    { 0.95 },
+    { 1.00 },
+    { 1.00 },
+    { 1.00 }
 };
+/// 遮罩描边的阴影模糊半径（0.4.44）：沿描边连续衰减的光晕宽度，不产生同心台阶
+static const CGFloat kBMSiriGlowRadius[4] = { 12.0, 10.0, 9.0, 7.5 };
 static const NSUInteger kBMSiriPaletteOffsets[4] = { 0, 3, 6, 9 };
 static const BOOL kBMSiriReverses[4] = { NO, NO, YES, NO };
 /// 色板白化比例：轻量白化只在光带内层做柔化，不把整屏洗白
@@ -625,10 +629,11 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
 
 #pragma mark - iOS 18 Siri 跑马灯（通知灯效，模式 11）
 
-/// 单圈：固定环形遮罩（多档线宽同心叠成连续羽化）+ 独立圆锥渐变（12 色池循环，按 whiten 白化柔化）
+/// 单圈：亮芯描边 + 沿描边形状的高斯阴影作柔光遮罩（连续衰减，无同心台阶）+ 独立圆锥渐变（12 色池循环，按 whiten 白化）
 - (CALayer *)siriRingWithWidths:(const CGFloat *)widths
                          alphas:(const CGFloat *)alphas
                           count:(NSUInteger)count
+                        glowRadius:(CGFloat)glowRadius
                   paletteOffset:(NSUInteger)paletteOffset
                         reverse:(BOOL)reverse
                          whiten:(CGFloat)whiten {
@@ -646,9 +651,12 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
         stroke.lineCap = kCALineCapRound;
         stroke.lineJoin = kCALineJoinRound;
         stroke.path = _maskLayer.path;
-        // 注意：不可给遮罩内的 stroke 设置 shadow/shadowPath——
-        // _maskLayer.path 是整块屏幕边框的填充路径，shadowPath 会按「填充区域」投影，
-        // 等于把整屏内部都铺上阴影 alpha，导致 conic 渐变整屏显示（全屏彩雾蒙层）。
+        // 柔光：只设 shadow 参数、绝不给 shadowPath（shadowPath 会按边框填充路径投影 = 整屏蒙层），
+        // 让 Core Animation 按描边内容自身模糊，得到沿边框连续衰减的朦胧光带，消除多档描边的「一层一层」横纹
+        stroke.shadowColor = [UIColor whiteColor].CGColor;
+        stroke.shadowOffset = CGSizeZero;
+        stroke.shadowOpacity = 0.95;
+        stroke.shadowRadius = glowRadius;
         [mask addSublayer:stroke];
     }
     ring.mask = mask;
@@ -681,6 +689,7 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
         CALayer *ring = [self siriRingWithWidths:kBMSiriBaseWidths[i]
                                          alphas:kBMSiriBaseAlphas[i]
                                           count:kBMSiriStrokeCount[i]
+                                     glowRadius:kBMSiriGlowRadius[i]
                                   paletteOffset:kBMSiriPaletteOffsets[i]
                                         reverse:kBMSiriReverses[i]
                                          whiten:kBMSiriWhitens[i]];
@@ -702,6 +711,7 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
 - (void)applySiriGeometryToRing:(CALayer *)ring
                      baseWidths:(const CGFloat *)baseWidths
                           count:(NSUInteger)count
+                     glowRadius:(CGFloat)glowRadius
                           scale:(CGFloat)scale
                           frame:(CGRect)b
                       gradFrame:(CGRect)gradFrame {
@@ -715,6 +725,7 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
             CAShapeLayer *s = (CAShapeLayer *)subs[i];
             s.frame = b;
             s.lineWidth = baseWidths[i] * scale;
+            s.shadowRadius = glowRadius * scale;
             s.path = _maskLayer.path;
         }
     }
@@ -769,6 +780,7 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
         [self applySiriGeometryToRing:_siriRings[i]
                            baseWidths:kBMSiriBaseWidths[i]
                                 count:kBMSiriStrokeCount[i]
+                           glowRadius:kBMSiriGlowRadius[i]
                                 scale:wscale
                                 frame:b
                             gradFrame:gradFrame];
@@ -889,6 +901,21 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
         line.calculationMode = kCAAnimationLinear;
         line.removedOnCompletion = NO;
         [stroke addAnimation:line forKey:BMStr("siriLineBreath")];
+
+        // 柔光同步呼吸：阴影半径随线宽同周期脉动，光晕「先亮后胀」更接近 Siri
+        CGFloat baseSR = stroke.shadowRadius;
+        if (isfinite(baseSR) && baseSR > 0.0) {
+            NSMutableArray<NSNumber *> *srVals = [NSMutableArray arrayWithCapacity:widthVals.count];
+            for (NSNumber *f in widthVals) [srVals addObject:@(baseSR * f.doubleValue)];
+            CAKeyframeAnimation *glow = [CAKeyframeAnimation animationWithKeyPath:BMStr("shadowRadius")];
+            glow.values = srVals;
+            glow.keyTimes = times;
+            glow.duration = period;
+            glow.repeatCount = HUGE_VALF;
+            glow.calculationMode = kCAAnimationLinear;
+            glow.removedOnCompletion = NO;
+            [stroke addAnimation:glow forKey:BMStr("siriGlowBreath")];
+        }
     }
 
     // 5) 亮弧跑动：dash 相位匀速滚过整圈周长；每段弧随机起始相位，多段不同速不对齐
