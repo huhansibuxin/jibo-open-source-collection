@@ -331,29 +331,45 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     return vals;
 }
 
-/// Siri 跑马灯 4 圈共用参数（0.4.46 连续渐变）：{0} = 底圈柔光（整圈），{1..3} = 三段亮弧（dash 门控跑动）
-/// 4 圈共用同一张「贴边最浓 → 向内平滑淡出」的距离场 alpha 遮罩（每像素按到边缘的深度计算），
+/// Siri 跑马灯 6 圈共用参数（0.4.50：4 圈主体 + 2 圈慢速漂移色池）：
+/// {0} = 底圈柔光（整圈），{1..3} = 三段亮弧（dash 门控跑动），{4,5} = 多光心色池（大摆幅漂移、无 dash）
+/// 共用同一张「贴边最浓 → 向内平滑淡出」的距离场 alpha 遮罩（每像素按到边缘的深度计算），
 /// 不再用多条描边 / 阴影叠加：alpha 沿法线单调连续衰减，物理上不可能出现台阶或竖条；
 /// 各圈只负责自己的色相（圆锥渐变）、亮弧门控、呼吸与跑动速度。
-static const NSUInteger kBMSiriRingCount = 4;
+static const NSUInteger kBMSiriRingCount = 6;
 static const CGFloat kBMSiriBandWidthDefault = 24.0;   // 光带默认宽度（pt，可由设置页 BMSiriWidth 12–48 调整）
 static const CGFloat kBMSiriBandWidthMin = 12.0;
 static const CGFloat kBMSiriBandWidthMax = 48.0;
-static const NSUInteger kBMSiriPaletteOffsets[4] = { 0, 3, 6, 9 };
-static const BOOL kBMSiriReverses[4] = { NO, NO, YES, NO };
+static const NSUInteger kBMSiriPaletteOffsets[6] = { 0, 3, 6, 9, 2, 7 };
+static const BOOL kBMSiriReverses[6] = { NO, NO, YES, NO, YES, NO };
 /// 色板白化比例：尽量保持贴边色彩纯度，仅底圈略柔化
-static const CGFloat kBMSiriWhitens[4] = { 0.06, 0.0, 0.0, 0.0 };
+static const CGFloat kBMSiriWhitens[6] = { 0.06, 0.0, 0.0, 0.0, 0.0, 0.0 };
 /// 亮弧占整圈周长比例（0 = 整圈连续，不跑动）
-static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
+static const CGFloat kBMSiriDashRatios[6] = { 0.0, 0.38, 0.28, 0.20, 0.0, 0.0 };
 
-/// 渐变曲线：depth = 到外边缘的垂直/径向深度（pt），0 处最浓（1.0），到 band 处平滑归零。
-/// 用 (1 - t)^2 让最边缘最亮、向内衰减越来越缓（模拟光晕连续散开），不是分段常数。
+/// 0.4.50 方案 A：高斯柔光裙边
+/// 核心 (1-t)^3 比原来 (1-t)^2 更收紧、更贴边；再叠一层向外扩散到 band*1.55 的柔和裙边，
+/// 类似给光带加了一层高斯模糊副本，近处亮、远处慢慢化开。
+static const CGFloat kBMSiriSkirtScale = 1.55;
+static const CGFloat kBMSiriSkirtWeight = 0.40;
+
+/// 渐变曲线：depth = 到外边缘的垂直/径向深度（pt），0 处最浓（1.0），到裙边末端平滑归零。
 static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     if (!isfinite(depth) || band <= 0.0) return 0.0;
     if (depth < 0.0) return 0.0;
-    if (depth >= band) return 0.0;
-    CGFloat t = 1.0 - depth / band;
-    return t * t;
+    CGFloat a = 0.0;
+    if (depth < band) {
+        CGFloat t = 1.0 - depth / band;
+        a = t * t * t;                       // 亮核：更陡的贴边聚拢
+    }
+    CGFloat wide = band * kBMSiriSkirtScale;
+    if (depth < wide) {
+        CGFloat u = 1.0 - depth / wide;
+        CGFloat skirt = kBMSiriSkirtWeight * u * u;   // 柔光裙边：模拟高斯模糊尾
+        if (skirt > a) a = skirt;
+    }
+    if (a > 1.0) a = 1.0;
+    return a;
 }
 
 #pragma mark - 边框灯条视图
@@ -847,11 +863,21 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
         return _siriBandImg;
     }
 
-    // 半分辨率（0.5x）生成：光带是平滑二次衰减渐变，半分辨率足够，像素量与生成开销降到约 1/4
-    const CGFloat kBandScale = 0.5;
-    size_t pw = (size_t)lrint(ceil(b.size.width * kBandScale));
-    size_t ph = (size_t)lrint(ceil(b.size.height * kBandScale));
-    if (pw < 1 || ph < 1 || pw > 1600 || ph > 2200) return nil;
+    // 0.4.50 修复四角锯齿：原图按 points 0.5x 生成（215×466）再被拉伸 6 倍到 1290×2796 物理像素，
+    // 圆角边界只能落在粗像素格上 → 角部出现阶梯锯齿。改为按设备物理像素（1x screen.scale，上限约 4.2M 像素）
+    // 生成，圆角处与屏幕真实曲率 1:1 对齐；并在边界 depth=0 附近做 1 物理像素覆盖率羽化（抗锯齿）。
+    CGFloat devScale = UIScreen.mainScreen.scale;
+    if (!isfinite(devScale) || devScale < 1.0) devScale = 3.0;
+    if (devScale > 3.0) devScale = 3.0;
+    const CGFloat kMaxPixels = 4200000.0;
+    CGFloat pxCount = b.size.width * b.size.height * devScale * devScale;
+    if (pxCount > kMaxPixels && pxCount > 0.0) {
+        devScale *= sqrt(kMaxPixels / pxCount);   // iPad 等超大屏按比例降采样，避免 14MB+ 以上位图
+        if (devScale < 0.5) devScale = 0.5;
+    }
+    size_t pw = (size_t)lrint(ceil(b.size.width * devScale));
+    size_t ph = (size_t)lrint(ceil(b.size.height * devScale));
+    if (pw < 1 || ph < 1 || pw > 2200 || ph > 4800) return nil;
     size_t stride = pw * 4;
     uint8_t *buf = (uint8_t *)calloc(ph, stride);
     if (buf == NULL) return nil;
@@ -864,23 +890,36 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     CGFloat ey = halfH - r;
     if (ex < 0.0) ex = 0.0;
     if (ey < 0.0) ey = 0.0;
+    const CGFloat wideBand = band * kBMSiriSkirtScale;
+    const CGFloat invScale = 1.0 / devScale;
+    const CGFloat rowReach = r + wideBand + 2.0;   // 超出此纵向距离的行整行 alpha 必为 0
 
     for (size_t py = 0; py < ph; py++) {
-        CGFloat y = b.origin.y + ((CGFloat)py + 0.5) / kBandScale;
+        CGFloat y = b.origin.y + ((CGFloat)py + 0.5) * invScale;
         CGFloat dy0 = fabs(y - cy) - ey;
+        if (dy0 > rowReach) continue;              // 远离光带的整行跳过（屏幕中部大部分行免算）
         uint8_t *row = buf + py * stride;
         for (size_t px = 0; px < pw; px++) {
-            CGFloat x = b.origin.x + ((CGFloat)px + 0.5) / kBandScale;
+            CGFloat x = b.origin.x + ((CGFloat)px + 0.5) * invScale;
             CGFloat dx0 = fabs(x - cx) - ex;
-            CGFloat ox = dx0 > 0.0 ? dx0 : 0.0;
-            CGFloat oy = dy0 > 0.0 ? dy0 : 0.0;
-            CGFloat outside = sqrt(ox * ox + oy * oy);
-            CGFloat inside = MIN(MAX(dx0, dy0), 0.0);
+            CGFloat outside = 0.0;
+            CGFloat inside = 0.0;
+            if (dx0 > 0.0 || dy0 > 0.0) {
+                CGFloat ox = dx0 > 0.0 ? dx0 : 0.0;
+                CGFloat oy = dy0 > 0.0 ? dy0 : 0.0;
+                outside = sqrt(ox * ox + oy * oy);
+            }
+            if (dx0 < 0.0 && dy0 < 0.0) {
+                inside = dx0 > dy0 ? dx0 : dy0;    // 内部取较靠近边界者（负值）
+            }
             // 标准圆角矩形 SDF：dOut = outside + inside - r（外部 >0、边界 =0、内部 <0）
             // 缺了 -r 会让边界处值恒为 -r（≈53pt 全负），光带 alpha 全被推到边框外→整条不可见
             CGFloat dOut = outside + inside - r;
             CGFloat depth = inward ? -dOut : dOut;  // 离光带起始边缘的深度（0 = 最浓处）
-            uint8_t a = (uint8_t)lrint(BMSiriBandAlpha(depth, band) * 255.0);
+            CGFloat cov = depth * devScale + 0.5;   // 1 物理像素覆盖率（圆角抗锯齿，消除阶梯）
+            if (cov <= 0.0) continue;
+            if (cov > 1.0) cov = 1.0;
+            uint8_t a = (uint8_t)lrint(BMSiriBandAlpha(depth, band) * cov * 255.0);
             if (a > 0) {
                 row[px * 4 + 0] = a;   // 白色预乘 alpha
                 row[px * 4 + 1] = a;
@@ -899,7 +938,7 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     CGDataProviderRelease(provider);
     if (cg == NULL) return nil;   // provider 释放时已回收 buf
 
-    UIImage *img = [UIImage imageWithCGImage:cg scale:(CGFloat)(1.0 / kBandScale) orientation:UIImageOrientationUp];
+    UIImage *img = [UIImage imageWithCGImage:cg scale:devScale orientation:UIImageOrientationUp];
     CGImageRelease(cg);
     if (img != nil) {
         _siriBandImg = img;
@@ -1031,8 +1070,8 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     BOOL inward = ![self siriBandFadesOutward];
     UIImage *bandImg = [self siriBandImageForBounds:b edgeRect:edgeRect radius:edgeR band:bandW inward:inward];
     CGImageRef bandCG = bandImg.CGImage;
-    // 门控描边只需覆盖光带本身（中心线到带外缘各 bandW），由 72pt 收紧到约 52pt
-    CGFloat gateW = 2.0 * bandW + 4.0;
+    // 门控描边要覆盖「亮核 + 高斯柔光裙边」全部范围（光带从贴边向内延伸到 band * 裙边倍数）
+    CGFloat gateW = 2.0 * (bandW * kBMSiriSkirtScale + 10.0);
 
     for (NSUInteger i = 0; i < _siriRings.count && i < kBMSiriRingCount; i++) {
         CALayer *ring = _siriRings[i];
@@ -1113,6 +1152,7 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
                  wobble:(CGFloat)wobble
            breathPeriod:(CGFloat)period
               breathMin:(CGFloat)breathMin
+              breathMax:(CGFloat)breathMax
             lapDuration:(CGFloat)lapDuration {
     if (grad == nil || ring == nil || period <= 0.0) return;
     [grad removeAllAnimations];
@@ -1156,7 +1196,7 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     // 3) 亮度呼吸（非正弦关键帧）
     static const NSUInteger kSamples = 28;
     NSArray<NSNumber *> *times = BMUniformTimes(kSamples);
-    NSArray<NSNumber *> *opacityVals = BMSiriBreathValues(breathMin, 1.0, kSamples, 0.0, 0.05);
+    NSArray<NSNumber *> *opacityVals = BMSiriBreathValues(breathMin, breathMax, kSamples, 0.0, 0.05);
     CAKeyframeAnimation *breath = [CAKeyframeAnimation animationWithKeyPath:BMStr("opacity")];
     breath.values = opacityVals;
     breath.keyTimes = times;
@@ -1216,23 +1256,33 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     // 底圈柔光：整圈连续渐变，慢转 + 柔和呼吸（铺底，避免只有几段亮弧时边框空档太硬）
     [self animateSiriRing:_siriRings[0] gradient:_siriGrads[0]
              spinDuration:19.0 clockwise:YES wobble:0.045
-             breathPeriod:4.0 breathMin:0.56
+             breathPeriod:4.0 breathMin:0.56 breathMax:1.0
               lapDuration:0.0];
     // 亮弧 A：主灯带，占 38% 周长，顺时针 3.2s 一圈
     [self animateSiriRing:_siriRings[1] gradient:_siriGrads[1]
              spinDuration:10.0 clockwise:YES wobble:0.035
-             breathPeriod:2.4 breathMin:0.62
+             breathPeriod:2.4 breathMin:0.62 breathMax:1.0
               lapDuration:3.2];
     // 亮弧 B：占 28%，逆时针 4.4s 一圈，与主弧对向交汇
     [self animateSiriRing:_siriRings[2] gradient:_siriGrads[2]
              spinDuration:13.0 clockwise:NO wobble:0.055
-             breathPeriod:2.9 breathMin:0.58
+             breathPeriod:2.9 breathMin:0.58 breathMax:1.0
               lapDuration:4.4];
     // 亮弧 C：细快弧，占 20%，顺时针 2.3s 一圈
     [self animateSiriRing:_siriRings[3] gradient:_siriGrads[3]
              spinDuration:8.0 clockwise:YES wobble:0.030
-             breathPeriod:1.9 breathMin:0.66
+             breathPeriod:1.9 breathMin:0.66 breathMax:1.0
               lapDuration:2.3];
+    // 0.4.50 方案 B：两团慢速对向漂移的色池（光心大摆幅游走 + 低透明度呼吸），
+    // 与圆锥渐变叠加后形成多处色彩互相融汇的液态感（纯 CoreAnimation，GPU 插值，无逐帧 CPU）
+    [self animateSiriRing:_siriRings[4] gradient:_siriGrads[4]
+             spinDuration:16.0 clockwise:NO wobble:0.120
+             breathPeriod:3.4 breathMin:0.24 breathMax:0.52
+              lapDuration:0.0];
+    [self animateSiriRing:_siriRings[5] gradient:_siriGrads[5]
+             spinDuration:22.0 clockwise:YES wobble:0.150
+             breathPeriod:4.6 breathMin:0.20 breathMax:0.46
+              lapDuration:0.0];
     [self playSiriPop];
 }
 
