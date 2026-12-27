@@ -1,8 +1,8 @@
 # 季伯边框跑马灯（BorderMarquee）
 
-屏幕内边缘四周跑马灯带越狱插件（0.4.51）。灯带紧贴屏幕内边缘，圆角跟随屏幕曲率；覆盖层不拦截任何触控。
+屏幕内边缘四周跑马灯带越狱插件（0.4.52）。灯带紧贴屏幕内边缘，圆角跟随屏幕曲率；覆盖层不拦截任何触控。
 
-## 行为（0.4.51 定版）
+## 行为（0.4.52 定版）
 
 | 场景 | 显示 | 灯效 |
 | --- | --- | --- |
@@ -38,23 +38,19 @@
 | 速度 | `BMSpeed` | 0.0（慢）– 1.0（快），同时影响追光速度与渐变换色速度 |
 | 方向 | `BMDirection` | 0 顺时针 / 1 逆时针（追光流星） |
 | 圆角 | `BMCornerRadius` | 0 = 跟随屏幕曲率，最大 60 pt |
-| 刘海屏灯带绕行 | `BMNotchWrap` / `BMNotchWidth` | 开 / 关 + 刘海宽度 25 – 60% |
-| 避开刘海 / 灵动岛 | `BMAutoNotch` | 开 / 关（自动下移） |
-| 顶部下移 | `BMTopInset` | 0 – 80 pt（手动优先） |
-| 夜间熄灭 | `BMNightEnabled` / `BMNightStart` / `BMNightEnd` | 开关 + 起止小时（支持跨零点） |
-| 低电量闪红 | `BMLowPowerFlash` | 开 / 关（≤20%，来消息流光期间不覆盖） |
 | 灵动岛环 | `BMIslandEnabled` + 大小 / 左右 / 上下微调 | 仅灵动岛机型竖屏生效，显示规则与主灯带一致 |
 | 测试按钮 | — | 无弹窗，发 Darwin 通知后立刻显示“切 Siri 跑马灯 → 倒计时恢复” |
 | 写入调试日志 | `BMEnableLog` | 开 / 关，默认开；关闭后完全不写 `debug.log` |
 
-已移除无效旧设置项：灯光模式（`BMMode`）、单色（`BMColor` / RGB 自定义）、彩虹渐变（`BMGradRainbow` / 起止色）、流水配色（`BMFlowScheme`）、通知颜色（`BMNotifyColor`）、常态显示（`BMTrigger`）、显示范围（`BMScope`）、全屏隐藏（`BMFullscreenHide`）、状态暂停滚动（`BMPauseOnState`）。
+已移除无效旧设置项：灯光模式（`BMMode`）、单色（`BMColor` / RGB 自定义）、彩虹渐变（`BMGradRainbow` / 起止色）、流水配色（`BMFlowScheme`）、通知颜色（`BMNotifyColor`）、常态显示（`BMTrigger`）、显示范围（`BMScope`）、全屏隐藏（`BMFullscreenHide`）、状态暂停滚动（`BMPauseOnState`）；0.4.52 起再移除夜间熄灭（`BMNightEnabled` / `BMNightStart` / `BMNightEnd`）、低电量闪红（`BMLowPowerFlash`）、刘海屏灯带绕行（`BMNotchWrap` / `BMNotchWidth`）、避开刘海 / 灵动岛（`BMAutoNotch`）、顶部下移（`BMTopInset`）。
 
 偏好 suite：`com.jiboteng.bordermarquee`。
 
 ## 日志与构建
 
 - SpringBoard 侧日志：`/var/mobile/Library/BorderMarquee/debug.log`（roothide 设备读 `/rootfs/var/mobile/Library/BorderMarquee/debug.log`）；首行带 `#BM 版本号`，升级新版本首次启动时自动清空上一版本旧日志；设置页「诊断 → 写入调试日志」可关闭。
-- 0.4.51：回退 0.4.51 的方案 A（高斯柔光裙边）与方案 B（多光心色池），恢复 0.4.49 认可的 4 圈 + `(1-t)^2` 连续浓淡曲线与门控描边 2×band+4，保留物理像素 SDF + 1 像素抗锯齿（四角圆润）；日志版本头跟随版本号（0.4.48 起写死，升级不清旧日志）；通知 hook 按 `publishDate` 过滤 SpringBoard 启动/重载时的历史通知重放。
+- 0.4.52：新增「显示七彩追光流星（主屏 / 锁屏）」独立开关（`BMMeteorEnabled` 默认开；关闭后主屏 / 锁屏不再显示小珠转圈，来消息 Siri 跑马灯照常，整窗隐藏不渲染、不建滚动 / 换色动画）；追光流星换色 CGColor 数组缓存复用；日志开关关闭时立即关闭常驻 fd 并确保零写入；SpringBoard 启动 / 重载后 8 秒窗口内忽略 `_addBulletin:` 批量重放（publishDate 过滤挡不住）；删除夜间与提醒、刘海绕行 / 避开刘海 / 顶部下移设置及对应代码与偏好键。
+- 0.4.51：回退 0.4.50 的方案 A（高斯柔光裙边）与方案 B（多光心色池），恢复 0.4.49 认可的 4 圈 + `(1-t)^2` 连续浓淡曲线与门控描边 2×band+4，保留物理像素 SDF + 1 像素抗锯齿（四角圆润）；日志版本头跟随版本号（0.4.48 起写死，升级不清旧日志）；通知 hook 按 `publishDate` 过滤 SpringBoard 启动/重载时的历史通知重放。
 - 0.4.50：修复 Siri 光带四角锯齿——SDF 遮罩改按屏幕物理像素生成（上限约 420 万像素）+ 边界 1 像素抗锯齿羽化；方案 A 高斯柔光裙边（贴边亮核 (1-t)^3 + 外扩 1.55 倍柔和裙边）；方案 B 多光心色池（新增 2 圈慢速大摆幅漂移色池，共 6 圈）；门控描边同步覆盖裙边范围。
 - 0.4.49：测试按钮去掉弹窗直接出灯效；测试按钮上方滑条改为「Siri 光带宽度」（`BMSiriWidth` 12–48pt，隐藏时只记脏、显示时再生 SDF，不拖累滑块拖动）；跨进程偏好变更后重启 NSUserDefaults 缓存（修复改值不生效/旧值滞留）；停留秒数滑条移到测试按钮下方。
 - 0.4.48 优化：叠加窗口 / 灯带 / 岛环常驻复用（隐藏只停动画 + `hidden`，不再每次回主屏、锁屏、来消息都销毁重建视图、路径与 SDF 遮罩）；回主屏复核不再被残留前台事件取消或重置；设置页移除原「关于」分组（本版更新内容、恢复默认设置、微信赞助码、QQ 群、添加作者源）。

@@ -8,7 +8,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>「启用跑马灯」是总开关，关掉后下面所有设置都不生效。主屏与锁屏常显「七彩追光流星」，进入 App 自动隐藏；任意界面来消息时显示「Siri 跑马灯」（底圈柔光 + 多段亮弧沿边框跑动），倒计时结束自动恢复。</string>
+			<string>「启用跑马灯」是总开关，关掉后下面所有设置都不生效。「显示七彩追光流星」单独控制主屏 / 锁屏常显的小珠转圈；进入 App 自动隐藏；任意界面来消息时显示「Siri 跑马灯」（底圈柔光 + 多段亮弧沿边框跑动），倒计时结束自动恢复。</string>
 			<key>label</key>
 			<string>基础</string>
 		</dict>
@@ -23,6 +23,18 @@
 			<string>BMEnabled</string>
 			<key>label</key>
 			<string>启用跑马灯</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMMeteorEnabled</string>
+			<key>label</key>
+			<string>显示七彩追光流星（主屏 / 锁屏）</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -196,7 +208,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>圆角填 0 表示跟随屏幕真实曲率。刘海机型可开「刘海屏灯带绕行」：灯带在刘海处下凹绕着刘海走，宽窄用「刘海宽度」调（只对刘海机型竖屏生效，灵动岛机型请用下面的灵动岛环）。若灯带仍压到刘海或状态栏：打开「避开刘海」按实测安全区自动下移，或用「顶部下移」手动指定（手动值优先；绕行开启时不叠加）。</string>
+			<string>圆角填 0 表示跟随屏幕真实曲率。</string>
 			<key>label</key>
 			<string>形状与位置</string>
 		</dict>
@@ -217,134 +229,6 @@
 			<real>0.0</real>
 			<key>showValue</key>
 			<true/>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMNotchWrap</string>
-			<key>label</key>
-			<string>刘海屏灯带绕行</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>38.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMNotchWidth</string>
-			<key>label</key>
-			<string>刘海宽度 25–60%</string>
-			<key>max</key>
-			<real>60.0</real>
-			<key>min</key>
-			<real>25.0</real>
-			<key>showValue</key>
-			<true/>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMAutoNotch</string>
-			<key>label</key>
-			<string>避开刘海 / 灵动岛</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>0.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMTopInset</string>
-			<key>label</key>
-			<string>顶部下移 0–80pt</string>
-			<key>max</key>
-			<real>80.0</real>
-			<key>min</key>
-			<real>0.0</real>
-			<key>showValue</key>
-			<true/>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>夜间时段内灯带隐藏；低电量（≤20%）时整圈红闪提醒，来消息的 Siri 跑马灯优先。</string>
-			<key>label</key>
-			<string>夜间与提醒</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMNightEnabled</string>
-			<key>label</key>
-			<string>夜间熄灭</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>23.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMNightStart</string>
-			<key>label</key>
-			<string>夜间开始 0–23 时</string>
-			<key>max</key>
-			<real>23.0</real>
-			<key>min</key>
-			<real>0.0</real>
-			<key>showValue</key>
-			<true/>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>7.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMNightEnd</string>
-			<key>label</key>
-			<string>夜间结束 0–23 时</string>
-			<key>max</key>
-			<real>23.0</real>
-			<key>min</key>
-			<real>0.0</real>
-			<key>showValue</key>
-			<true/>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMLowPowerFlash</string>
-			<key>label</key>
-			<string>低电量闪红（≤20%）</string>
 		</dict>
 		<dict>
 			<key>cell</key>

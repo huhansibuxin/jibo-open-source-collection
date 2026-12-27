@@ -92,7 +92,19 @@ static SEL BMSel(const char *s) {
 /// 调试日志：常驻 fd 直写（去掉每次 open/seek/close 与 NSLog 同步输出），单文件上限 1MB 自动截断。
 /// 开关 BMEnableLog 关闭时直接返回：不格式化、不建文件、不落盘。
 /// 文件首行写版本头 `#BM <版本>`；检测到版本变化（升级 / 重装新包）时清空上一个版本的旧日志。
-static const char *const kBMLogVersion = "0.4.51";
+static const char *const kBMLogVersion = "0.4.52";
+
+/// 常驻日志 fd：设置页关闭「写入调试日志」时由 BMCloseDebugLog 立即关闭，之后任何路径都不再写盘
+static int gBMLogFD = -1;
+static off_t gBMLogWritten = 0;
+
+static void BMCloseDebugLog(void) {
+    if (gBMLogFD >= 0) {
+        close(gBMLogFD);
+        gBMLogFD = -1;
+    }
+    gBMLogWritten = 0;
+}
 
 static ssize_t BMWriteAll(int fd, const void *buf, size_t len) {
     const uint8_t *p = (const uint8_t *)buf;
@@ -114,9 +126,7 @@ static void BMDebugLog(NSString *fmt, ...) {
     NSString *line = [[NSString alloc] initWithFormat:fmt arguments:args];
     va_end(args);
 
-    static int fd = -1;
-    static off_t written = 0;
-    if (fd < 0) {
+    if (gBMLogFD < 0) {
         NSString *dir = BMStr("/var/mobile/Library/BorderMarquee");
         [[NSFileManager defaultManager] createDirectoryAtPath:dir
                                   withIntermediateDirectories:YES
@@ -139,20 +149,20 @@ static void BMDebugLog(NSString *fmt, ...) {
             }
         }
 
-        fd = open(cpath, O_WRONLY | O_CREAT | O_APPEND, 0644);
-        if (fd < 0) return;
+        gBMLogFD = open(cpath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (gBMLogFD < 0) return;
         if (!sameVersion) {
-            ftruncate(fd, 0);
-            written = 0;
-            if (elen > 0 && BMWriteAll(fd, expect, (size_t)elen) > 0) written = (off_t)elen;
+            ftruncate(gBMLogFD, 0);
+            gBMLogWritten = 0;
+            if (elen > 0 && BMWriteAll(gBMLogFD, expect, (size_t)elen) > 0) gBMLogWritten = (off_t)elen;
         } else {
             struct stat st;
-            if (fstat(fd, &st) == 0) {
+            if (fstat(gBMLogFD, &st) == 0) {
                 if (st.st_size > 1024 * 1024) {
-                    ftruncate(fd, 0);
-                    written = 0;
+                    ftruncate(gBMLogFD, 0);
+                    gBMLogWritten = 0;
                 } else {
-                    written = st.st_size;
+                    gBMLogWritten = st.st_size;
                 }
             }
         }
@@ -165,14 +175,13 @@ static void BMDebugLog(NSString *fmt, ...) {
     strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmv);
     NSString *entry = [NSString stringWithFormat:@"%s [BorderMarquee] %@\n", ts, line];
     NSData *data = [entry dataUsingEncoding:NSUTF8StringEncoding];
-    if (BMWriteAll(fd, data.bytes, data.length) < 0) {   // 写失败：关闭，下次调用重开
-        close(fd);
-        fd = -1;
+    if (BMWriteAll(gBMLogFD, data.bytes, data.length) < 0) {   // 写失败：关闭，下次调用重开
+        BMCloseDebugLog();
         return;
     }
-    written += (off_t)data.length;
-    if (written > 1024 * 1024) {
-        if (ftruncate(fd, 0) == 0) written = 0;
+    gBMLogWritten += (off_t)data.length;
+    if (gBMLogWritten > 1024 * 1024) {
+        if (ftruncate(gBMLogFD, 0) == 0) gBMLogWritten = 0;
     }
 }
 
@@ -228,6 +237,19 @@ static CGFloat BMTopSafeAreaIn(UIWindow *preferred) {
         cachedBest = best;
     }
     return best;
+}
+
+/// 追光流星滚动换色用的 CGColor 数组（首尾闭合）：只建一次，restartAnimations 不再逐次分配
+static NSArray *BMRainbowCGColors(void) {
+    static NSArray *colors = nil;
+    if (colors == nil) {
+        NSArray<UIColor *> *rainbow = BMRainbowPalette();
+        NSMutableArray *arr = [NSMutableArray arrayWithCapacity:rainbow.count + 1];
+        for (UIColor *c in rainbow) [arr addObject:(id)c.CGColor];
+        [arr addObject:(id)rainbow[0].CGColor];
+        colors = [arr copy];
+    }
+    return colors;
 }
 
 /// 七彩追光流星颜色循环（红 / 橙 / 黄 / 绿 / 青 / 蓝 / 紫，闭合成环）
@@ -363,13 +385,8 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
 
 @interface BMBorderView : UIView
 
-/// 低电量强制红色闪烁（管理器下发，优先级高于外观配置）
-@property (nonatomic, assign) BOOL forceFlash;
 /// 当前是否处于来消息灯效态（YES = 模式 11 Siri 跑马灯，NO = 模式 12 追光流星）
 @property (nonatomic, assign) BOOL notifyActive;
-
-/// 是否启用「刘海屏灯带绕行」：灯带在刘海处下凹绕着刘海走，仅刘海机型竖屏生效
-- (BOOL)notchWrapActive;
 
 /// 配置是否相对上次发生变化（用于避免每秒轮询重置动画）
 - (BOOL)configChanged;
@@ -383,7 +400,7 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
 
 @implementation BMBorderView {
     CAShapeLayer *_maskLayer;    // 边框路径容器（只存 path，供 Siri 环形遮罩复用，不挂进图层树）
-    CAShapeLayer *_strokeLayer;  // 追光流星 / 低电量红闪的描边层
+    CAShapeLayer *_strokeLayer;  // 追光流星的描边层
 
     // 已生效配置快照（用于判断是否需要重载，不参与渲染）
     CGFloat _cachedWidth;
@@ -391,12 +408,9 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     NSInteger _cachedMode;       // 11 = Siri 跑马灯 / 12 = 七彩追光流星
     NSInteger _cachedDirection;
     CGFloat _cachedGlow;
-    BOOL _cachedForceFlash;
-    CGFloat _cachedTopInset;
     CGFloat _cachedCornerRadius;
     CGFloat _cachedBrightness;
-    BOOL _cachedNotchWrap;
-    CGFloat _cachedNotchRatio;
+    BOOL _cachedMeteor;         // 追光流星开关偏好快照
     CGFloat _cachedSiriBand;    // Siri 光带宽度偏好快照
     BOOL _siriBandDirty;        // 光带宽度变了但还没重建 SDF / 门控描边（隐藏时只记脏，显示时再算）
 
@@ -446,12 +460,8 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
         _cachedMode = -1;
         _cachedDirection = -1;
         _cachedGlow = -1;
-        _cachedForceFlash = NO;
-        _cachedTopInset = -1;
         _cachedCornerRadius = -1;
         _cachedBrightness = -1;
-        _cachedNotchWrap = NO;
-        _cachedNotchRatio = -1;
         _cachedSiriBand = -1;
         _siriBandDirty = NO;
     }
@@ -506,60 +516,6 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     return 1.5;
 }
 
-/// 实测顶部安全区：刘海机型 47、灵动岛机型 59、无刘海机型 20（全屏 / 无状态栏场景为 0）。
-/// 用系统实测值代替机型白名单，新机型不需要再补型号。
-- (CGFloat)measuredTopSafeArea {
-    CGFloat t = BMTopSafeAreaIn(self.window);
-    if (!isfinite(t) || t < 0.0 || t > 120.0) return 0.0;
-    return t;
-}
-
-- (CGFloat)currentTopInset {
-    CGFloat top = [BMPrefs doubleKey:BMTopInset default:0.0];
-    // 刘海绕行已把顶部折成凹口，此时不再整条下移，避免凹口深度被叠加两次
-    if (top <= 0.0 && [BMPrefs boolKey:BMAutoNotch default:NO] && ![self notchWrapActive]) {
-        // 实测安全区是状态栏高度（刘海 47 / 灵动岛 59），整段压下去太多；
-        // 乘 0.66 得到「刚好看不见刘海凹口」的下移量（47 → 31，59 → 39）
-        top = [self measuredTopSafeArea] * 0.66;
-    }
-    if (!isfinite(top) || top < 0.0) top = 0.0;
-    if (top > 80.0) top = 80.0;
-    return top;
-}
-
-- (BOOL)notchWrapActive {
-    if (![BMPrefs boolKey:kBMNotchWrap default:NO]) return NO;
-    CGRect b = self.bounds;
-    if (b.size.width < 100.0 || b.size.height <= b.size.width) return NO; // 横屏刘海在侧边，不做凹口
-    CGFloat t = [self measuredTopSafeArea];
-    // 刘海机型安全区约 47；灵动岛机型 59（另有岛环）、无刘海机型 20，都不开凹口
-    return (t >= 24.0 && t <= 56.0);
-}
-
-/// 刘海半宽：按屏宽比例取，默认 38%，限制在 25 – 60% 且不超过「上半部分圆角之后」的可用宽度
-- (CGFloat)notchHalfWidthInRect:(CGRect)rect radius:(CGFloat)r {
-    CGFloat ratio = [BMPrefs doubleKey:kBMNotchWidth default:38.0];
-    if (!isfinite(ratio) || ratio < 25.0) ratio = 25.0;
-    if (ratio > 60.0) ratio = 60.0;
-    CGFloat nw = rect.size.width * ratio / 200.0;
-    CGFloat maxHalf = (rect.size.width / 2.0) - r - 2.0;
-    if (maxHalf < 2.0) return 0.0;
-    if (nw > maxHalf) nw = maxHalf;
-    return nw;
-}
-
-/// 刘海凹口深度：从矩形顶边下探到「刘海下缘 + 半个线宽」，并限制在矩形高度的 30% 内
-- (CGFloat)notchDepthInRect:(CGRect)rect {
-    if (![self notchWrapActive]) return 0.0;
-    CGFloat t = [self measuredTopSafeArea];
-    CGFloat d = (t + [self currentLineWidth] * 0.5) - CGRectGetMinY(rect);
-    if (!isfinite(d) || d < 5.0) return 0.0;
-    CGFloat cap = rect.size.height * 0.30;
-    if (cap < 5.0) return 0.0;
-    if (d > cap) d = cap;
-    return d;
-}
-
 - (CGFloat)currentCornerRadius {
     CGFloat r = [BMPrefs doubleKey:BMCornerRadius default:0.0];
     if (r < 0.0) r = 0.0;
@@ -581,10 +537,7 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     if (width > 12.0) width = 12.0;
 
     CGFloat inset = [self currentEdgeInset] + width / 2.0;
-    CGFloat top = [self currentTopInset];
     CGRect rect = CGRectInset(b, inset, inset);
-    rect.origin.y += top;
-    rect.size.height = MAX(20.0, rect.size.height - top);
     CGFloat minSide = MIN(rect.size.width, rect.size.height);
     CGFloat fixedRadius = [self currentCornerRadius];
     CGFloat radius = 0.0;
@@ -609,38 +562,6 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     return rect;
 }
 
-/// 顶部中间下凹的闭合轮廓：从刘海口左下角起步顺时针绕一圈，凹口两侧竖直、底部水平
-- (UIBezierPath *)wrapPathWithRect:(CGRect)R radius:(CGFloat)r
-                        notchHalf:(CGFloat)nw depth:(CGFloat)d {
-    if (nw < 2.0 || d <= 0.0) {
-        return [UIBezierPath bezierPathWithRoundedRect:R cornerRadius:r];
-    }
-    UIBezierPath *p = [UIBezierPath bezierPath];
-    CGFloat x0 = CGRectGetMinX(R), x1 = CGRectGetMaxX(R);
-    CGFloat y0 = CGRectGetMinY(R), y1 = CGRectGetMaxY(R);
-    CGFloat mx = CGRectGetMidX(R);
-    CGFloat a = (CGFloat)M_PI;
-
-    [p moveToPoint:CGPointMake(mx - nw, y0 + d)];
-    [p addLineToPoint:CGPointMake(mx + nw, y0 + d)];
-    [p addLineToPoint:CGPointMake(mx + nw, y0)];
-    [p addLineToPoint:CGPointMake(x1 - r, y0)];
-    [p addArcWithCenter:CGPointMake(x1 - r, y0 + r) radius:r
-            startAngle:-a / 2.0 endAngle:0.0 clockwise:YES];
-    [p addLineToPoint:CGPointMake(x1, y1 - r)];
-    [p addArcWithCenter:CGPointMake(x1 - r, y1 - r) radius:r
-            startAngle:0.0 endAngle:a / 2.0 clockwise:YES];
-    [p addLineToPoint:CGPointMake(x0 + r, y1)];
-    [p addArcWithCenter:CGPointMake(x0 + r, y1 - r) radius:r
-            startAngle:a / 2.0 endAngle:a clockwise:YES];
-    [p addLineToPoint:CGPointMake(x0, y0 + r)];
-    [p addArcWithCenter:CGPointMake(x0 + r, y0 + r) radius:r
-            startAngle:a endAngle:3.0 * a / 2.0 clockwise:YES];
-    [p addLineToPoint:CGPointMake(mx - nw, y0)];
-    [p closePath];
-    return p;
-}
-
 - (void)rebuildPath {
     CGRect b = self.bounds;
     if (b.size.width < 20 || b.size.height < 20) return;
@@ -648,17 +569,7 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     CGFloat radius = 0.0, width = 0.0;
     CGRect rect = [self computeLayoutRectWithRadius:&radius width:&width];
 
-    // 刘海屏绕行：矩形顶边在刘海处下凹，灯带沿凹口绕过刘海
-    CGFloat notchHalf = 0.0, notchDepth = 0.0;
-    if ([self notchWrapActive]) {
-        notchHalf = [self notchHalfWidthInRect:rect radius:radius];
-        notchDepth = [self notchDepthInRect:rect];
-    }
-    if (notchHalf < 2.0) notchDepth = 0.0;
-
-    UIBezierPath *path = (notchDepth > 0.0)
-        ? [self wrapPathWithRect:rect radius:radius notchHalf:notchHalf depth:notchDepth]
-        : [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:radius];
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:radius];
     _maskLayer.path = path.CGPath;   // 路径容器，供 Siri 遮罩复用
     _strokeLayer.path = path.CGPath;
     _strokeLayer.lineWidth = width;
@@ -672,9 +583,8 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     if (width < 1.0) width = 1.0;
     if (width > 12.0) width = 12.0;
     CGFloat inset = [self currentEdgeInset] + width / 2.0;
-    CGFloat top = [self currentTopInset];
     CGFloat w = MAX(0, (b.size.width - inset * 2.0));
-    CGFloat h = MAX(0, (b.size.height - inset * 2.0 - top));
+    CGFloat h = MAX(0, (b.size.height - inset * 2.0));
     // 与 computeLayoutRect 保持同一套圆角来源，否则速度归一化会偏
     CGFloat screenR = BMDisplayCornerRadius(0.0);
     CGFloat r = screenR > 0.0 ? (screenR - inset) : MIN(w, h) * 0.115;
@@ -682,34 +592,24 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     r = MIN(r, MIN(w, h) / 2.0);
     if (!isfinite(r) || r < 0.0) r = 0.0;
     CGFloat total = 2.0 * (w + h) - 8.0 * r + 2.0 * (CGFloat)M_PI * r;
-    if ([self notchWrapActive]) {
-        // 凹口把顶部横线折成「下探 + 水平 + 上行」，净增两段竖直深度
-        CGRect rct = CGRectMake(inset, inset + top, w, h);
-        CGFloat nw = [self notchHalfWidthInRect:rct radius:r];
-        CGFloat nd = [self notchDepthInRect:rct];
-        if (nw >= 2.0 && nd > 0.0) total += 2.0 * nd;
-    }
     if (!isfinite(total) || total <= 0.0) total = 1.0;
     return total;
 }
 
-/// 仅比较「几何 / 外观 / 动画参数」配置；灯效模式（来消息 Siri / 低电量红闪）由 syncModeIfNeeded 轻量切换
+/// 仅比较「几何 / 外观 / 动画参数」配置；灯效模式（来消息 Siri / 追光流星）由 syncModeIfNeeded 轻量切换
 - (BOOL)configChanged {
     CGFloat width = [self currentLineWidth];
     CGFloat siriBand = [self siriBandWidth];
     CGFloat speed = [BMPrefs doubleKey:kBMSpeed default:0.5];
     NSInteger direction = [BMPrefs intKey:kBMDirection default:0];
     CGFloat glow = [BMPrefs doubleKey:kBMGlow default:0.55];
-    CGFloat topInset = [self currentTopInset];
     CGFloat cornerRadius = [self currentCornerRadius];
     CGFloat brightness = [self currentBrightness];
-    BOOL notchWrap = [BMPrefs boolKey:kBMNotchWrap default:NO];
-    CGFloat notchRatio = [BMPrefs doubleKey:kBMNotchWidth default:38.0];
+    BOOL meteor = [BMPrefs boolKey:kBMMeteorEnabled default:YES];
     return (width != _cachedWidth || siriBand != _cachedSiriBand || speed != _cachedSpeed ||
             direction != _cachedDirection || glow != _cachedGlow ||
-            topInset != _cachedTopInset || cornerRadius != _cachedCornerRadius ||
-            brightness != _cachedBrightness ||
-            notchWrap != _cachedNotchWrap || notchRatio != _cachedNotchRatio);
+            cornerRadius != _cachedCornerRadius || brightness != _cachedBrightness ||
+            meteor != _cachedMeteor);
 }
 
 - (void)reloadConfig {
@@ -724,17 +624,14 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     CGFloat glow = [BMPrefs doubleKey:kBMGlow default:0.55];
     if (glow < 0.0) glow = 0.0;
     if (glow > 1.0) glow = 1.0;
-    CGFloat topInset = [self currentTopInset];
     CGFloat cornerRadius = [self currentCornerRadius];
     CGFloat brightness = [self currentBrightness];
-    BOOL notchWrap = [BMPrefs boolKey:kBMNotchWrap default:NO];
-    CGFloat notchRatio = [BMPrefs doubleKey:kBMNotchWidth default:38.0];
     CGFloat siriBand = [self siriBandWidth];
+    BOOL meteor = [BMPrefs boolKey:kBMMeteorEnabled default:YES];
 
     // 只有几何相关项变化才重算路径与 SDF 遮罩；仅速度 / 方向 / 光晕 / 亮度变化只重刷外观与动画
     BOOL geometryChanged = (_cachedWidth < 0.0 || width != _cachedWidth ||
-                            topInset != _cachedTopInset || cornerRadius != _cachedCornerRadius ||
-                            notchWrap != _cachedNotchWrap || notchRatio != _cachedNotchRatio);
+                            cornerRadius != _cachedCornerRadius);
     // 光带宽度变化只需重建 SDF 遮罩与门控描边宽度，不重算主路径；隐藏时先记脏，进 Siri 态再算
     if (siriBand != _cachedSiriBand) {
         _siriBandDirty = YES;
@@ -746,12 +643,9 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     _cachedMode = mode;
     _cachedDirection = direction;
     _cachedGlow = glow;
-    _cachedForceFlash = self.forceFlash;
-    _cachedTopInset = topInset;
     _cachedCornerRadius = cornerRadius;
     _cachedBrightness = brightness;
-    _cachedNotchWrap = notchWrap;
-    _cachedNotchRatio = notchRatio;
+    _cachedMeteor = meteor;
 
     if (geometryChanged) {
         [self rebuildPath];
@@ -760,15 +654,13 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     [self restartAnimations];
 }
 
-/// 灯效模式切换（来消息 Siri ↔ 追光流星 ↔ 低电量红闪）：复用已有图层、路径与 SDF 遮罩，
+/// 灯效模式切换（来消息 Siri ↔ 追光流星）：复用已有图层、路径与 SDF 遮罩，
 /// 只切可见性与启停对应动画，不重算路径、不重建遮罩
 - (void)syncModeIfNeeded {
     NSInteger mode = self.notifyActive ? 11 : 12;
-    BOOL flash = self.forceFlash;
     // 模式未变但处于暂停态（从隐藏恢复显示）也必须重启动画
-    if (mode == _cachedMode && flash == _cachedForceFlash && !_paused) return;
+    if (mode == _cachedMode && !_paused) return;
     _cachedMode = mode;
-    _cachedForceFlash = flash;
     [self applyAppearance];
     [self restartAnimations];
 }
@@ -777,18 +669,6 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     // 整体亮度作用在容器层，对子图层（含呼吸透明度动画）做倍率衰减
     self.layer.opacity = _cachedBrightness;
 
-    if (_cachedForceFlash) {
-        // 低电量红色警示：单色红描边 + 快速闪烁（由 restartAnimations 驱动）
-        [self hideSiriGlow];
-        _strokeLayer.hidden = NO;
-        UIColor *color = [UIColor colorWithRed:0.95 green:0.15 blue:0.18 alpha:1.0];
-        _strokeLayer.strokeColor = color.CGColor;
-        _strokeLayer.shadowColor = color.CGColor;
-        _strokeLayer.shadowOpacity = 0.8;
-        _strokeLayer.shadowRadius = _cachedWidth * 1.2;
-        return;
-    }
-
     if (_cachedMode == 11) {
         // 来消息灯效：Siri 跑马灯（底圈柔光 + 三段亮弧，独立多层，不占描边层）
         [self applySiriGlow];
@@ -796,7 +676,11 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     }
     [self hideSiriGlow];
 
-    // 七彩追光流星：单珠描边 + 强光晕，颜色由七色循环动画切换
+    // 七彩追光流星：单珠描边 + 强光晕，颜色由七色循环动画切换；独立开关关闭时不绘制
+    if (![BMPrefs boolKey:kBMMeteorEnabled default:YES]) {
+        _strokeLayer.hidden = YES;
+        return;
+    }
     _strokeLayer.hidden = NO;
     UIColor *color = BMRainbowPalette()[0];
     _strokeLayer.strokeColor = color.CGColor;
@@ -1280,7 +1164,7 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     [_strokeLayer removeAllAnimations];
     [self removeAllSiriAnimations];
 
-    if (_cachedMode == 11 && !_cachedForceFlash) {
+    if (_cachedMode == 11) {
         // 来消息灯效：Siri 跑马灯（底圈柔光 + 三段亮弧独立动画，不走描边虚线与换色）
         _strokeLayer.lineDashPattern = nil;
         if (_siriRoot != nil && !_siriRoot.hidden) [self startSiriAnimations];
@@ -1289,21 +1173,8 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
 
     [self applyMeteorDash];
 
-    // 低电量红色快闪：透明度急促起伏
-    if (_cachedForceFlash) {
-        CABasicAnimation *flash = [CABasicAnimation animationWithKeyPath:BMStr("opacity")];
-        flash.fromValue = @(0.1);
-        flash.toValue = @(1.0);
-        flash.duration = 0.35;
-        flash.repeatCount = HUGE_VALF;
-        flash.autoreverses = YES;
-        flash.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-        flash.removedOnCompletion = NO;
-        [_strokeLayer addAnimation:flash forKey:BMStr("breath")];
-        return;
-    }
-
     if (_cachedMode != 12) return;
+    if (![BMPrefs boolKey:kBMMeteorEnabled default:YES]) return;   // 追光流星关闭：不建滚动 / 换色动画
 
     CGFloat perimeter = [self perimeter];
     if (perimeter <= 0.0) return;
@@ -1325,13 +1196,9 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     scroll.removedOnCompletion = NO;
     [_strokeLayer addAnimation:scroll forKey:BMStr("scroll")];
 
-    // 七色循环换色：速度 0 → 7s 一圈，速度 1 → 2s 一圈
-    NSArray<UIColor *> *rainbow = BMRainbowPalette();
-    NSMutableArray<id> *cgColors = [NSMutableArray array];
-    for (UIColor *c in rainbow) [cgColors addObject:(id)c.CGColor];
-    [cgColors addObject:(id)[rainbow[0] CGColor]];
+    // 七色循环换色：速度 0 → 7s 一圈，速度 1 → 2s 一圈（CGColor 数组缓存复用，不逐次分配）
     CAKeyframeAnimation *hue = [CAKeyframeAnimation animationWithKeyPath:BMStr("strokeColor")];
-    hue.values = cgColors;
+    hue.values = BMRainbowCGColors();
     hue.duration = 7.0 - _cachedSpeed * 5.0;
     hue.repeatCount = HUGE_VALF;
     hue.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
@@ -1365,15 +1232,6 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
 /// 所以不吃离屏边距、不吃顶部避让、不做整体缩放，圆角固定为半高（胶囊）。
 - (CGFloat)currentEdgeInset {
     return 0.0;
-}
-
-- (CGFloat)currentTopInset {
-    return 0.0;
-}
-
-/// 岛环是闭合胶囊，不做刘海凹口
-- (BOOL)notchWrapActive {
-    return NO;
 }
 
 - (CGRect)computeLayoutRectWithRadius:(CGFloat *)radiusOut width:(CGFloat *)widthOut {
@@ -1469,7 +1327,6 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
 - (void)onLockStateChanged:(NSNumber *)locked;
 - (void)onSceneForegroundUpdate:(NSArray *)info;
 - (void)onHomeAppeared;
-- (void)onBatteryChangedOnMain;
 - (void)onPrefsChangedOnMain;
 
 @end
@@ -1484,10 +1341,11 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     BOOL _sbReady;
     BOOL _locked;
     BOOL _inForegroundApp;
-    BOOL _lowPower;
     BOOL _notifyActive;
     __weak id _fgSceneHandle;
     NSTimer *_fgVerifyTimer;
+    CFAbsoluteTime _launchTime;      // BMManager 启动时刻（用于启动重放窗口）
+    BOOL _bootReplayLogged;
 }
 - (void)hideBorder;
 - (void)hideIsland;
@@ -1555,17 +1413,9 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
 - (void)start {
     if (_started) return;
     _started = YES;
+    _launchTime = CFAbsoluteTimeGetCurrent();
 
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-    // 电量 / 低电量红闪（事件驱动，无轮询）
-    [nc addObserver:self
-           selector:BMSel("onBatteryChanged:")
-               name:UIDeviceBatteryStateDidChangeNotification
-             object:nil];
-    [nc addObserver:self
-           selector:BMSel("onBatteryChanged:")
-               name:UIDeviceBatteryLevelDidChangeNotification
-             object:nil];
     // 偏好变更即时刷新（事件驱动，无轮询）
     [nc addObserver:self
            selector:BMSel("onPrefsChanged:")
@@ -1612,29 +1462,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
         }
     } @catch (id e) {
     }
-    [self refreshBattery];
     _sbReady = YES;
-    [self evaluateVisibility];
-}
-
-- (void)refreshBattery {
-    UIDevice *device = [UIDevice currentDevice];
-    if (!device.batteryMonitoringEnabled) {
-        device.batteryMonitoringEnabled = YES;
-    }
-    _lowPower = (device.batteryLevel > 0.0 && device.batteryLevel <= 0.20);
-}
-
-- (void)onBatteryChanged:(NSNotification *)note {
-    if (![NSThread isMainThread]) {
-        [self performSelectorOnMainThread:BMSel("onBatteryChangedOnMain") withObject:nil waitUntilDone:NO];
-        return;
-    }
-    [self onBatteryChangedOnMain];
-}
-
-- (void)onBatteryChangedOnMain {
-    [self refreshBattery];
     [self evaluateVisibility];
 }
 
@@ -1649,6 +1477,8 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
 - (void)onPrefsChangedOnMain {
     // 跨进程偏好变更：先丢掉旧 NSUserDefaults 缓存重新同步，否则拖完滑块仍是旧值（“调了没用”）
     [BMPrefs reloadDefaults];
+    // 日志开关关闭：立即关闭常驻 fd，之后 BMDebugLog 首行直接返回，不格式化 / 不建文件 / 不写盘
+    if (![BMPrefs boolKey:kBMEnableLog default:YES]) BMCloseDebugLog();
     // 实际是否有配置变化由 configChanged 精确判断，不再强制全量重建
     [self evaluateVisibility];
 }
@@ -1659,6 +1489,16 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
 - (void)onNotificationReceived {
     if (![NSThread isMainThread]) {
         [self performSelectorOnMainThread:BMSel("onNotificationReceived") withObject:nil waitUntilDone:NO];
+        return;
+    }
+    // SpringBoard 启动 / 重载后的前 8 秒，BBServer 会把已有通知批量重放（实测 publishDate 已刷新，
+    // 仅靠发布时间过滤挡不住）：该窗口内的通知一律视为重放，不触发灯效。
+    // 设置页「试一下」走 onTestNotify，不受此窗口限制。
+    if (_launchTime > 0.0 && (CFAbsoluteTimeGetCurrent() - _launchTime) < 8.0) {
+        if (!_bootReplayLogged) {
+            _bootReplayLogged = YES;
+            BMDebugLog(BMStr("notify skip: boot replay window"));
+        }
         return;
     }
     [self flashForNotification];
@@ -1834,20 +1674,6 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     [self evaluateVisibility];
 }
 
-/// 当前是否处于夜间定时熄灭时段（支持跨零点）
-- (BOOL)isNightTime {
-    if (![BMPrefs boolKey:kBMNightEnabled default:NO]) return NO;
-    double start = [BMPrefs doubleKey:kBMNightStart default:23.0];
-    double end = [BMPrefs doubleKey:kBMNightEnd default:7.0];
-    NSCalendar *cal = [NSCalendar currentCalendar];
-    NSDateComponents *c = [cal components:NSCalendarUnitHour fromDate:[NSDate date]];
-    double hour = (double)c.hour;
-    if (start <= end) {
-        return (hour >= start && hour < end);
-    }
-    return (hour >= start || hour < end);
-}
-
 // ---------- 独立叠加窗口 ----------
 
 - (UIWindowScene *)mainWindowScene {
@@ -1994,7 +1820,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     }
 }
 
-/// 隐藏整个叠加层（App 内 / 夜间熄灯 / 关闭插件）：只暂停并隐藏窗口，不销毁任何对象
+/// 隐藏整个叠加层（App 内 / 关闭追光流星 / 关闭插件）：只暂停并隐藏窗口，不销毁任何对象
 - (void)hideOverlay {
     [self hideBorder];
     [self hideIsland];
@@ -2006,12 +1832,12 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
 - (void)evaluateVisibility {
     if (!_sbReady) return;
     BOOL enabled = [BMPrefs boolKey:kBMEnabled default:YES];
-    BOOL nightOff = [self isNightTime];   // 夜间整圈关闭
 
     // 固定显示规则：主屏 / 锁屏常显追光流星；前台 App 隐藏；来消息瞬间任何界面都亮 Siri 流光
     BOOL baseShow = (_locked || !_inForegroundApp);
-    BOOL show = enabled && !nightOff && (_notifyActive || baseShow);
-    BOOL lowFlash = [BMPrefs boolKey:kBMLowPowerFlash default:YES] && _lowPower;
+    // 追光流星独立开关：关闭后主屏 / 锁屏不再常显流星（整窗隐藏，不渲染不耗电）；来消息 Siri 跑马灯照常
+    BOOL meteorOn = [BMPrefs boolKey:kBMMeteorEnabled default:YES];
+    BOOL show = enabled && (_notifyActive || (baseShow && meteorOn));
 
     if (!show) {
         [self hideOverlay];
@@ -2023,7 +1849,6 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     [self ensureOverlayAttached];
 
     if (_borderView) {
-        _borderView.forceFlash = lowFlash && !_notifyActive;   // 来消息流光优先于低电量红闪
         _borderView.notifyActive = _notifyActive;             // 11 Siri 流光 / 12 追光流星
         if ([_borderView configChanged]) {
             [_borderView reloadConfig];
@@ -2036,7 +1861,6 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     BOOL islandOn = [BMPrefs boolKey:BMIslandEnabled default:NO];
     [self syncIslandOverlay:islandOn win:win];
     if (islandOn && _islandView) {
-        _islandView.forceFlash = lowFlash && !_notifyActive;
         _islandView.notifyActive = _notifyActive;
         if ([_islandView configChanged]) {
             [_islandView reloadConfig];

@@ -19,26 +19,12 @@ extern const char *kBMGlow;
 extern const char *BMBrightness;
 /// 来消息显示 Siri 流光（bool）
 extern const char *BMNotifyFlash;
+/// 显示七彩追光流星（bool，默认开；关闭后主屏 / 锁屏不再显示小珠转圈）
+extern const char *kBMMeteorEnabled;
 /// 来消息流光停留时长（double，秒，1.0 – 15.0）
 extern const char *kBMNotifySeconds;
 /// 圆角半径（pt，0 = 跟随屏幕曲率自动计算，8 – 40 固定）
 extern const char *BMCornerRadius;
-/// 顶部额外内缩（pt，避让刘海 / 灵动岛，0.0 – 80.0）
-extern const char *BMTopInset;
-/// 自动避开刘海 / 灵动岛（bool，手动顶部内缩为 0 时生效）
-extern const char *BMAutoNotch;
-/// 刘海屏灯带绕行开关（bool，仅刘海机型竖屏生效）
-extern const char *kBMNotchWrap;
-/// 刘海宽度占屏宽比例（double，25 – 60，单位 %）
-extern const char *kBMNotchWidth;
-/// 夜间定时熄灭开关（bool）
-extern const char *kBMNightEnabled;
-/// 夜间开始小时（double，0 – 23）
-extern const char *kBMNightStart;
-/// 夜间结束小时（double，0 – 23）
-extern const char *kBMNightEnd;
-/// 低电量红色闪烁提醒（bool）
-extern const char *kBMLowPowerFlash;
 /// 灵动岛跑马灯开关（bool，仅灵动岛机型有效）
 extern const char *BMIslandEnabled;
 /// 灵动岛环大小（double，0.7 – 1.5，按岛体基准尺寸缩放）
