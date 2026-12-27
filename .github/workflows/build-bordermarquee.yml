@@ -17,7 +17,10 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    # runner 选择（2026-12-27 实测，对齐同仓库其他插件结论）：
+    # macos-15（arm64 hosted）白天公共池容量不足，job 长时间 queued 分配不到机器；
+    # macos-15-intel（Intel 池）秒分配且稳定，Intel 宿主机 Xcode 交叉编译 arm64/arm64e 无差异。
+    runs-on: macos-15-intel
     timeout-minutes: 60
     defaults:
       run:
@@ -32,6 +35,10 @@ jobs:
           sw_vers
 
       - name: 安装打包依赖
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_ANALYTICS: 1
         run: brew install ldid dpkg make
 
       - name: 安装 roothide/theos
