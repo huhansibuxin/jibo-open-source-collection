@@ -674,7 +674,7 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     size_t ph = (size_t)lrint(ceil(b.size.height));
     if (pw < 1 || ph < 1 || pw > 3000 || ph > 4000) return nil;
     size_t stride = pw * 4;
-    uint8_t *buf = calloc(ph, stride);
+    uint8_t *buf = (uint8_t *)calloc(ph, stride);
     if (buf == NULL) return nil;
 
     CGFloat halfW = er.size.width * 0.5;
