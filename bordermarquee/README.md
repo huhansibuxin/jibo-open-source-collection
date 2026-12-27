@@ -1,19 +1,20 @@
 # 季伯边框跑马灯（BorderMarquee）
 
-屏幕内边缘四周跑马灯带越狱插件（0.4.36）。灯带紧贴屏幕内边缘，圆角跟随屏幕曲率；覆盖层不拦截任何触控。
+屏幕内边缘四周跑马灯带越狱插件（0.4.37）。灯带紧贴屏幕内边缘，圆角跟随屏幕曲率；覆盖层不拦截任何触控。
 
-## 行为（0.4.36 定版）
+## 行为（0.4.37 定版）
 
 | 场景 | 显示 | 灯效 |
 | --- | --- | --- |
 | 主屏（桌面） | 常显 | 七彩追光流星（模式 12：单珠追逐 + 七色循环） |
 | 锁屏 | 常显 | 七彩追光流星 |
-| 任意前台 App | 隐藏 | — |
-| 来消息（主屏 / 锁屏 / App 内） | 显示 | 七彩渐变（模式 11：连续灯管七色流转） |
+| 任意前台 App（含分屏 / 浮窗） | 隐藏 | — |
+| 来消息（主屏 / 锁屏 / App 内） | 显示 | Siri 边缘流光（模式 11：iOS 18 Siri 风格多圈极光晕边，柔和渐隐 + 色相流动 + 呼吸起伏） |
 | 消息停留结束 | 主屏 / 锁屏 → 恢复追光流星；App 内 → 隐藏 | — |
 | 停留期间再来消息 | 继续显示 | 重新计时 |
 
 - 所有 App 的通知都算；默认停留 8 秒（设置可调 1–15 秒）。
+- 分屏 / 浮窗场景：关掉分屏中的另一个 App 回到原 App 时仍算 App 内，不显示追光流星；前台判定以系统真实前台场景集合（`SBSceneManagerCoordinator.mainDisplaySceneManager.externalForegroundApplicationSceneHandles`）为准，事件仅作触发信号，App 切换瞬间带 0.25 秒确认。
 - 全部状态由精确事件驱动，**无定时轮询、无视图树扫描**：
   - 通知：`BBServer _addBulletin:`
   - 锁屏 / 解锁：`SBLockScreenManager _reallySetUILocked:`
@@ -27,7 +28,7 @@
 | 配置 | 键 | 范围 / 取值 |
 | --- | --- | --- |
 | 启用跑马灯 | `BMEnabled` | 开 / 关（总开关） |
-| 来消息显示七彩渐变 | `BMNotifyFlash` | 开 / 关 |
+| 来消息显示 Siri 边缘流光 | `BMNotifyFlash` | 开 / 关 |
 | 消息停留时长 | `BMNotifySeconds` | 1 – 15 秒，默认 8 |
 | 灯带宽度 | `BMWidth` | 1 – 12 pt（自适应按屏宽换算） |
 | 光晕 | `BMGlow` | 0.0 – 1.0 |
@@ -41,7 +42,7 @@
 | 夜间熄灭 | `BMNightEnabled` / `BMNightStart` / `BMNightEnd` | 开关 + 起止小时（支持跨零点） |
 | 低电量闪红 | `BMLowPowerFlash` | 开 / 关（≤20%，来消息渐变期间不覆盖） |
 | 灵动岛环 | `BMIslandEnabled` + 大小 / 左右 / 上下微调 | 仅灵动岛机型竖屏生效，显示规则与主灯带一致 |
-| 测试按钮 | — | 发 Darwin 通知，立刻验证“切七彩渐变 → 倒计时恢复” |
+| 测试按钮 | — | 发 Darwin 通知，立刻验证“切 Siri 边缘流光 → 倒计时恢复” |
 
 已移除无效旧设置项：灯光模式（`BMMode`）、单色（`BMColor` / RGB 自定义）、彩虹渐变（`BMGradRainbow` / 起止色）、流水配色（`BMFlowScheme`）、通知颜色（`BMNotifyColor`）、常态显示（`BMTrigger`）、显示范围（`BMScope`）、全屏隐藏（`BMFullscreenHide`）、状态暂停滚动（`BMPauseOnState`）。
 

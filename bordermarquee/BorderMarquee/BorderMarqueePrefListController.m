@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.36";
+static NSString *const kBMCURRENTVersion = @"0.4.37";
 static BOOL bmChangelogPresented = NO;
 static BOOL BMPostPrefsChanged(void);
 
@@ -313,7 +313,7 @@ static BOOL BMPostPrefsChanged(void);
         if (secondsV <= 0) secondsV = 8;
         BOOL notifyOn = [defs objectForKey:@"BMNotifyFlash"] ? [defs boolForKey:@"BMNotifyFlash"] : YES;
         NSString *summary = notifyOn
-            ? [NSString stringWithFormat:@"七彩追光流星 · 灯带宽 %.0f pt · 来消息切七彩渐变 %ld 秒", width, (long)secondsV]
+            ? [NSString stringWithFormat:@"七彩追光流星 · 灯带宽 %.0f pt · 来消息切 Siri 流光 %ld 秒", width, (long)secondsV]
             : [NSString stringWithFormat:@"七彩追光流星 · 灯带宽 %.0f pt · 来消息不变效", width];
         UILabel *detail = [[UILabel alloc] initWithFrame:CGRectMake(30.0, 140.0,
                                                                    card.bounds.size.width - 48.0, 18.0)];
@@ -339,6 +339,10 @@ static BOOL BMPostPrefsChanged(void);
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.37\n"
+        @"· 来消息灯效重做为 iOS 18 Siri 风格边缘流光：多圈同心极光晕边（柔和渐隐 + 色相流动 + 呼吸起伏）\n"
+        @"· 修复分屏退出回到原 App 时追光流星误显示：前台 App 判定改为以系统真实前台场景集合为准，仅有事件作触发信号\n"
+        @"· App 切换瞬间增加 0.25 秒确认，避免过渡空窗误判回主屏\n\n"
         @"0.4.36\n"
         @"· 固定双灯效：主屏 / 锁屏常显「七彩追光流星」，进入 App 隐藏\n"
         @"· 任意界面来消息切为「七彩渐变」，默认停留 8 秒后自动恢复；多条消息重新计时\n"
@@ -605,7 +609,7 @@ static BOOL BMPostTestNotify(void) {
 
 - (void)testNotify {
     BOOL ok = BMPostTestNotify();
-    NSString *msg = ok ? @"已发出测试信号，回到桌面 / 锁屏或留在任意 App，边框应立刻从「七彩追光流星」切为「七彩渐变」，停留设定秒数后自动恢复。"
+    NSString *msg = ok ? @"已发出测试信号，回到桌面 / 锁屏或留在任意 App，边框应立刻从「七彩追光流星」切为「Siri 边缘流光」，停留设定秒数后自动恢复。"
                        : @"测试通道不可用，请直接发一条微信消息验证。";
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"通知灯效测试"
                                                               message:msg

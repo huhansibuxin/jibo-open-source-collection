@@ -9,10 +9,11 @@
 // ============================================================================
 // BorderMarquee —— 屏幕内边缘四周边框跑马灯
 //
-// 行为（0.4.36 起，固定双灯效 + 事件驱动，去掉全部轮询 / 视图树扫描）：
+// 行为（固定双灯效 + 事件驱动，去掉全部轮询 / 视图树扫描）：
 //   - 主屏 / 锁屏：常显「七彩追光流星」（模式 12，单珠追逐 + 七色循环）
-//   - 进入前台 App：隐藏
-//   - 任意界面（主屏 / 锁屏 / App 内）来消息：切为「七彩渐变」（模式 11），
+//   - 进入前台 App：隐藏（含分屏 / 浮窗：只要还有前台 App 场景就不算回主屏）
+//   - 任意界面（主屏 / 锁屏 / App 内）来消息：切为「Siri 边缘流光」（模式 11，
+//     iOS 18 Siri 风格多圈极光晕边：柔和渐隐 + 流动 + 呼吸），
 //     停留 BMNotifySeconds（默认 8 秒）后恢复：主屏/锁屏回到追光流星，App 内隐藏
 //   - 多条消息在计时内再次到达：重新计时
 //   - 全部状态由精确事件驱动：
@@ -21,6 +22,9 @@
 //       前台 App  → SBDeviceApplicationSceneHandle _didUpdateClientSettingsWithDiff:transitionContext:
 //       回到主屏  → SBHomeScreenViewController viewDidAppear:
 //       充电/电量 → UIDevice 通知；偏好变更 → NSUserDefaults 通知；测试按钮 → Darwin 通知
+//   - 前台 App 判定以系统真实前台场景集合为准（SBSceneManagerCoordinator
+//     mainDisplaySceneManager.externalForegroundApplicationSceneHandles），
+//     事件只作触发信号；分屏关闭回到原 App、切换 App 的过渡态都不会误判回主屏
 //
 // 约束：
 //   - 独立安全叠加窗口（level 10000），hitTest 恒返回 nil，绝不拦截触控
@@ -162,6 +166,37 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return palette;
 }
 
+/// iOS 18 Siri 边缘流光调色板（高饱和液态极光色，闭合成环）：
+/// 玫红 → 珊瑚橙 → 琥珀 → 青柠 → 青绿 → 天蓝 → 靛紫 → 紫红
+static NSArray<UIColor *> *BMSiriPalette(void) {
+    static NSArray<UIColor *> *palette = nil;
+    if (palette == nil) {
+        palette = @[
+            [UIColor colorWithRed:1.00 green:0.18 blue:0.58 alpha:1.0],
+            [UIColor colorWithRed:1.00 green:0.40 blue:0.16 alpha:1.0],
+            [UIColor colorWithRed:1.00 green:0.72 blue:0.20 alpha:1.0],
+            [UIColor colorWithRed:0.55 green:0.92 blue:0.42 alpha:1.0],
+            [UIColor colorWithRed:0.16 green:0.88 blue:0.78 alpha:1.0],
+            [UIColor colorWithRed:0.20 green:0.62 blue:1.00 alpha:1.0],
+            [UIColor colorWithRed:0.52 green:0.38 blue:1.00 alpha:1.0],
+            [UIColor colorWithRed:0.92 green:0.30 blue:0.95 alpha:1.0]
+        ];
+    }
+    return palette;
+}
+
+/// Siri 调色板取环形排布的 CGColor 数组（offset 让不同层错开色相，避免整圈同色）
+static NSArray *BMSiriColors(NSUInteger offset) {
+    NSArray<UIColor *> *base = BMSiriPalette();
+    NSUInteger n = base.count;
+    NSMutableArray *arr = [NSMutableArray arrayWithCapacity:n + 1];
+    for (NSUInteger i = 0; i <= n; i++) {
+        UIColor *c = base[(i + offset) % n];
+        [arr addObject:(id)c.CGColor];
+    }
+    return arr;
+}
+
 #pragma mark - 边框灯条视图
 
 @interface BMBorderView : UIView
@@ -225,6 +260,15 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL _cachedNightDim;
     BOOL _cachedNotchWrap;
     CGFloat _cachedNotchRatio;
+
+    // iOS 18 Siri 边缘流光（来消息灯效）：三圈同心极光，每圈 = 固定环形遮罩 + 独立旋转圆锥渐变
+    CALayer *_siriRoot;
+    CALayer *_siriRingSoft;
+    CALayer *_siriRingMid;
+    CALayer *_siriRingCore;
+    CAGradientLayer *_siriGradSoft;
+    CAGradientLayer *_siriGradMid;
+    CAGradientLayer *_siriGradCore;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -627,6 +671,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         _strokeLayer2.lineWidth = width;
     }
     _gradientLayer.frame = b;
+    [self syncSiriGeometry];
 }
 
 /// 近似周长（用于把滚动一圈归一化到速度档位 / 流星单珠间隙）
@@ -812,6 +857,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
     if (_cachedForceFlash) {
         // 低电量红色警示：按呼吸处理
+        [self hideSiriGlow];
         _gradientLayer.hidden = YES;
         _strokeLayer.hidden = NO;
         _strokeLayer2.hidden = YES;
@@ -822,6 +868,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         _strokeLayer.shadowRadius = _cachedWidth * 1.2;
         return;
     }
+
+    if (m == 11) {
+        // 来消息灯效：iOS 18 Siri 风格边缘流光（独立多层，不占描边/渐变灯管）
+        [self applySiriGlow];
+        return;
+    }
+    [self hideSiriGlow];
 
     if (m == 0 || m == 6) {
         // 彩色渐变 / 流水灯：颜色透过掩码显示，灯珠即掩码虚线
@@ -877,7 +930,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     _strokeLayer.hidden = NO;
     _strokeLayer2.hidden = YES;
     UIColor *color = [self effectiveColor];
-    if (m == 9 || m == 10 || m == 11 || m == 12) {
+    if (m == 9 || m == 10 || m == 12) {
         // 七彩模式：基础色取调色板第一色，实际颜色由颜色循环动画切换
         color = BMRainbowPalette()[0];
     }
@@ -950,16 +1003,218 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             _strokeLayer.shadowOpacity = 0.8;
             _strokeLayer.shadowRadius = _cachedWidth * 1.9;
             break;
-        case 11: // 七彩渐变：连续灯管 + 七色缓慢流转
-            _strokeLayer.lineWidth = _cachedWidth + 1.0;
-            _strokeLayer.shadowOpacity = 0.7;
-            _strokeLayer.shadowRadius = _cachedWidth * 2.6;
-            break;
         default: // 1 呼吸灯
             _strokeLayer.shadowOpacity = _cachedGlow;
             _strokeLayer.shadowRadius = _cachedWidth * (0.5 + _cachedGlow * 1.5);
             break;
     }
+}
+
+#pragma mark - iOS 18 Siri 边缘流光（通知灯效，模式 11）
+
+/// 单圈极光：固定环形遮罩（多档线宽同心叠加模拟柔和渐隐）+ 独立圆锥渐变（色相绕屏流动）
+- (CALayer *)siriRingWithWidths:(const CGFloat *)widths
+                         alphas:(const CGFloat *)alphas
+                          count:(NSUInteger)count
+                  paletteOffset:(NSUInteger)paletteOffset {
+    CALayer *ring = [CALayer layer];
+    ring.frame = self.bounds;
+
+    CALayer *mask = [CALayer layer];
+    mask.frame = self.bounds;
+    for (NSUInteger i = 0; i < count; i++) {
+        CAShapeLayer *stroke = [CAShapeLayer layer];
+        stroke.frame = self.bounds;
+        stroke.fillColor = [UIColor clearColor].CGColor;
+        stroke.strokeColor = [UIColor colorWithWhite:1.0 alpha:alphas[i]].CGColor;
+        stroke.lineWidth = widths[i];
+        stroke.lineCap = kCALineCapRound;
+        stroke.lineJoin = kCALineJoinRound;
+        stroke.path = _maskLayer.path;
+        [mask addSublayer:stroke];
+    }
+    ring.mask = mask;
+
+    CGRect b = self.bounds;
+    CGFloat diag = sqrt(b.size.width * b.size.width + b.size.height * b.size.height);
+    if (!isfinite(diag) || diag < 40.0) diag = 40.0;
+    CAGradientLayer *grad = [CAGradientLayer layer];
+    grad.type = BMStr("conic");
+    grad.frame = CGRectMake((b.size.width - diag) / 2.0, (b.size.height - diag) / 2.0, diag, diag);
+    grad.startPoint = CGPointMake(0.5, 0.5);
+    grad.endPoint = CGPointMake(0.5, 1.0);
+    grad.colors = BMSiriColors(paletteOffset);
+    grad.contentsScale = 1.5;   // 软光晕不需要 3x 栅格，省显存
+    [ring addSublayer:grad];
+    return ring;
+}
+
+- (void)buildSiriLayersIfNeeded {
+    if (_siriRoot != nil) return;
+
+    _siriRoot = [CALayer layer];
+    _siriRoot.frame = self.bounds;
+    _siriRoot.hidden = YES;
+    [self.layer addSublayer:_siriRoot];
+
+    // 外圈：大范围柔光（越往外越淡，模拟高斯渐隐）
+    static const CGFloat wSoft[] = { 18.0, 26.0, 36.0, 48.0, 64.0 };
+    static const CGFloat aSoft[] = { 0.24, 0.18, 0.13, 0.085, 0.050 };
+    // 中圈：流动色带
+    static const CGFloat wMid[] = { 8.0, 13.0, 20.0 };
+    static const CGFloat aMid[] = { 0.42, 0.28, 0.16 };
+    // 内圈：亮芯贴着屏幕边缘
+    static const CGFloat wCore[] = { 2.6, 5.0 };
+    static const CGFloat aCore[] = { 1.00, 0.55 };
+
+    _siriRingSoft = [self siriRingWithWidths:wSoft alphas:aSoft count:5 paletteOffset:0];
+    _siriRingMid  = [self siriRingWithWidths:wMid  alphas:aMid  count:3 paletteOffset:3];
+    _siriRingCore = [self siriRingWithWidths:wCore alphas:aCore count:2 paletteOffset:5];
+
+    [_siriRoot addSublayer:_siriRingSoft];
+    [_siriRoot addSublayer:_siriRingMid];
+    [_siriRoot addSublayer:_siriRingCore];
+
+    _siriGradSoft = (CAGradientLayer *)_siriRingSoft.sublayers.firstObject;
+    _siriGradMid  = (CAGradientLayer *)_siriRingMid.sublayers.firstObject;
+    _siriGradCore = (CAGradientLayer *)_siriRingCore.sublayers.firstObject;
+
+    [self syncSiriGeometry];
+}
+
+- (void)applySiriGeometryToRing:(CALayer *)ring
+                     baseWidths:(const CGFloat *)baseWidths
+                          count:(NSUInteger)count
+                          scale:(CGFloat)scale
+                          frame:(CGRect)b
+                      gradFrame:(CGRect)gradFrame {
+    if (ring == nil) return;
+    ring.frame = b;
+    CALayer *mask = ring.mask;
+    if (mask) {
+        mask.frame = b;
+        NSArray *subs = mask.sublayers;
+        for (NSUInteger i = 0; i < subs.count && i < count; i++) {
+            CAShapeLayer *s = (CAShapeLayer *)subs[i];
+            s.frame = b;
+            s.lineWidth = baseWidths[i] * scale;
+            s.path = _maskLayer.path;
+        }
+    }
+    for (CALayer *sub in ring.sublayers) {
+        if ([sub isKindOfClass:[CAGradientLayer class]]) {
+            sub.frame = gradFrame;
+        }
+    }
+}
+
+/// 几何跟随宿主（旋转 / 分屏改尺寸时自动重排），路径复用主灯带 _maskLayer.path
+- (void)syncSiriGeometry {
+    if (_siriRoot == nil) return;
+    CGRect b = self.bounds;
+    _siriRoot.frame = b;
+    CGSize sz = b.size;
+    CGFloat diag = sqrt(sz.width * sz.width + sz.height * sz.height);
+    if (!isfinite(diag) || diag < 40.0) diag = 40.0;
+    CGRect gradFrame = CGRectMake((sz.width - diag) / 2.0, (sz.height - diag) / 2.0, diag, diag);
+
+    CGFloat wscale = MIN(sz.width, sz.height) / 360.0;
+    if (!isfinite(wscale) || wscale < 0.12) wscale = 0.12;
+    if (wscale > 1.0) wscale = 1.0;
+
+    static const CGFloat wSoft[] = { 18.0, 26.0, 36.0, 48.0, 64.0 };
+    static const CGFloat wMid[] = { 8.0, 13.0, 20.0 };
+    static const CGFloat wCore[] = { 2.6, 5.0 };
+    [self applySiriGeometryToRing:_siriRingSoft baseWidths:wSoft count:5 scale:wscale frame:b gradFrame:gradFrame];
+    [self applySiriGeometryToRing:_siriRingMid  baseWidths:wMid  count:3 scale:wscale frame:b gradFrame:gradFrame];
+    [self applySiriGeometryToRing:_siriRingCore baseWidths:wCore count:2 scale:wscale frame:b gradFrame:gradFrame];
+}
+
+- (void)applySiriGlow {
+    _gradientLayer.hidden = YES;
+    _strokeLayer.hidden = YES;
+    _strokeLayer2.hidden = YES;
+    [self buildSiriLayersIfNeeded];
+    [self syncSiriGeometry];
+    _siriRoot.hidden = NO;
+}
+
+- (void)hideSiriGlow {
+    if (_siriRoot == nil) return;
+    _siriRoot.hidden = YES;
+    [_siriRoot removeAllAnimations];
+    [_siriRingSoft removeAllAnimations];
+    [_siriRingMid removeAllAnimations];
+    [_siriRingCore removeAllAnimations];
+    [_siriGradSoft removeAllAnimations];
+    [_siriGradMid removeAllAnimations];
+    [_siriGradCore removeAllAnimations];
+}
+
+- (void)animateSiriGradient:(CAGradientLayer *)grad
+                       ring:(CALayer *)ring
+                   duration:(CGFloat)duration
+                  clockwise:(BOOL)clockwise
+                     wobble:(CGFloat)wobble
+                  breathMin:(CGFloat)breathMin
+             breathDuration:(CGFloat)breathDuration {
+    if (grad == nil || ring == nil) return;
+    [grad removeAllAnimations];
+    [ring removeAllAnimations];
+
+    // 色相沿屏幕边缘绕圈流动
+    CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:BMStr("transform.rotation.z")];
+    spin.fromValue = @(0.0);
+    spin.toValue = @(clockwise ? (-2.0 * M_PI) : (2.0 * M_PI));
+    spin.duration = duration;
+    spin.repeatCount = HUGE_VALF;
+    spin.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+    spin.removedOnCompletion = NO;
+    [grad addAnimation:spin forKey:BMStr("siriSpin")];
+
+    // 光心缓慢游走：色块分布不规则晃动，呈液态极光感而非规整色环
+    CGPoint c = grad.position;
+    CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
+    if (!isfinite(side) || side < 10.0) side = 390.0;
+    CGFloat amp = wobble * side;
+    CAKeyframeAnimation *wander = [CAKeyframeAnimation animationWithKeyPath:BMStr("position")];
+    wander.values = @[
+        [NSValue valueWithCGPoint:c],
+        [NSValue valueWithCGPoint:CGPointMake(c.x + amp, c.y + amp * 0.6)],
+        [NSValue valueWithCGPoint:CGPointMake(c.x - amp * 0.7, c.y + amp)],
+        [NSValue valueWithCGPoint:CGPointMake(c.x - amp, c.y - amp * 0.55)],
+        [NSValue valueWithCGPoint:CGPointMake(c.x + amp * 0.6, c.y - amp * 0.85)],
+        [NSValue valueWithCGPoint:c]
+    ];
+    wander.duration = duration * 0.72;
+    wander.repeatCount = HUGE_VALF;
+    wander.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    wander.removedOnCompletion = NO;
+    [grad addAnimation:wander forKey:BMStr("siriWander")];
+
+    // 呼吸明暗：三圈周期错开，叠出起伏的呼吸感
+    CABasicAnimation *breath = [CABasicAnimation animationWithKeyPath:BMStr("opacity")];
+    breath.fromValue = @(breathMin);
+    breath.toValue = @(1.0);
+    breath.duration = breathDuration;
+    breath.repeatCount = HUGE_VALF;
+    breath.autoreverses = YES;
+    breath.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    breath.removedOnCompletion = NO;
+    [ring addAnimation:breath forKey:BMStr("siriBreath")];
+}
+
+- (void)startSiriAnimations {
+    if (_siriRoot == nil || _siriRoot.hidden) return;
+    [self animateSiriGradient:_siriGradSoft ring:_siriRingSoft
+                     duration:13.0 clockwise:YES wobble:0.052
+                    breathMin:0.62 breathDuration:2.8];
+    [self animateSiriGradient:_siriGradMid ring:_siriRingMid
+                     duration:8.6 clockwise:NO wobble:0.080
+                    breathMin:0.48 breathDuration:3.6];
+    [self animateSiriGradient:_siriGradCore ring:_siriRingCore
+                     duration:6.2 clockwise:YES wobble:0.036
+                    breathMin:0.82 breathDuration:2.0];
 }
 
 - (void)applyDashPatternTo:(CAShapeLayer *)layer {
@@ -999,6 +1254,12 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [_strokeLayer removeAllAnimations];
     [_strokeLayer2 removeAllAnimations];
     [_gradientLayer removeAllAnimations];
+    [_siriRingSoft removeAllAnimations];
+    [_siriRingMid removeAllAnimations];
+    [_siriRingCore removeAllAnimations];
+    [_siriGradSoft removeAllAnimations];
+    [_siriGradMid removeAllAnimations];
+    [_siriGradCore removeAllAnimations];
 
     CGFloat perimeter = [self perimeter];
     if (perimeter <= 0) return;
@@ -1014,6 +1275,12 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     }
 
     NSInteger m = _cachedMode;
+
+    if (m == 11 && !_cachedForceFlash) {
+        // Siri 边缘流光：独立多层动画，不走描边 / 虚线滚动
+        if (_siriRoot != nil && !_siriRoot.hidden) [self startSiriAnimations];
+        return;
+    }
 
     // 滚动一圈时长：速度 0 → 10s（慢），速度 1 → 1.6s（快）
     CGFloat scrollDuration = 10.0 - _cachedSpeed * 8.4;
@@ -1187,7 +1454,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         strobe.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
         strobe.removedOnCompletion = NO;
         [_strokeLayer addAnimation:strobe forKey:BMStr("strobe")];
-    } else if (m == 9 || m == 10 || m == 11 || m == 12) {
+    } else if (m == 9 || m == 10 || m == 12) {
         // 七彩系列：颜色沿七色调色板自动循环切换（速度滑杆控制换色快慢）
         NSArray<UIColor *> *rainbow = BMRainbowPalette();
         NSMutableArray<id> *cgColors = [NSMutableArray array];
@@ -1229,7 +1496,6 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             [_strokeLayer addAnimation:strobe forKey:BMStr("strobe")];
             hue.duration = 0.12 * 7.0; // 七次闪烁走完一色循环
         }
-        // m == 11 七彩渐变：仅颜色缓慢流转，保持常亮连续灯管
     }
     // m == 8 常亮静止：不添加任何动画，保持静态灯环
 }
@@ -1247,6 +1513,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [_strokeLayer removeAllAnimations];
     [_strokeLayer2 removeAllAnimations];
     [_gradientLayer removeAllAnimations];
+    [_siriRoot removeAllAnimations];
+    [_siriRingSoft removeAllAnimations];
+    [_siriRingMid removeAllAnimations];
+    [_siriRingCore removeAllAnimations];
+    [_siriGradSoft removeAllAnimations];
+    [_siriGradMid removeAllAnimations];
+    [_siriGradCore removeAllAnimations];
 }
 
 @end
@@ -1387,6 +1660,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL _prefsDirty;
     BOOL _notifyActive;
     __weak id _fgSceneHandle;
+    NSTimer *_fgVerifyTimer;
 }
 @end
 
@@ -1400,6 +1674,42 @@ static void BMPrefsNotifyCallback(CFNotificationCenterRef center, void *observer
                                   const void *object, CFDictionaryRef userInfo) {
     BMManager *mgr = (__bridge BMManager *)observer;
     [mgr performSelectorOnMainThread:BMSel("onPrefsChangedOnMain") withObject:nil waitUntilDone:NO];
+}
+
+/// 查询系统真实前台 App 场景数：
+///   SBSceneManagerCoordinator.mainDisplaySceneManager.externalForegroundApplicationSceneHandles.count
+/// 分屏 / 浮窗时两个 App 同时在前台 → 2；只退出其中一个（回到另一个 App）→ 仍为 1；
+/// 真正回到主屏 / 锁屏 → 0。查询不可用返回 -1，调用方回退到事件推断。
+static NSInteger BMCountExternalForegroundAppScenes(void) {
+    NSInteger count = -1;
+    @try {
+        Class coord = NSClassFromString(BMStr("SBSceneManagerCoordinator"));
+        SEL mainSel = BMSel("mainDisplaySceneManager");
+        if (coord == nil || ![coord respondsToSelector:mainSel]) return -1;
+        IMP mainImp = [coord methodForSelector:mainSel];
+        if (mainImp == NULL) return -1;
+        id (*mainFn)(id, SEL) = (id (*)(id, SEL))mainImp;
+        id mgr = mainFn((id)coord, mainSel);
+        if (mgr == nil) return -1;
+        SEL fgSel = BMSel("externalForegroundApplicationSceneHandles");
+        if (![mgr respondsToSelector:fgSel]) return -1;
+        IMP fgImp = [mgr methodForSelector:fgSel];
+        if (fgImp == NULL) return -1;
+        id (*fgFn)(id, SEL) = (id (*)(id, SEL))fgImp;
+        id handles = fgFn(mgr, fgSel);
+        if (handles == nil) return 0;
+        SEL cntSel = BMSel("count");
+        if (![handles respondsToSelector:cntSel]) return -1;
+        IMP cntImp = [handles methodForSelector:cntSel];
+        if (cntImp == NULL) return -1;
+        NSUInteger (*cntFn)(id, SEL) = (NSUInteger (*)(id, SEL))cntImp;
+        NSUInteger n = cntFn(handles, cntSel);
+        if (n > 1000) return -1;
+        count = (NSInteger)n;
+    } @catch (id e) {
+        count = -1;
+    }
+    return count;
 }
 
 @implementation BMManager
@@ -1543,7 +1853,9 @@ static void BMPrefsNotifyCallback(CFNotificationCenterRef center, void *observer
     [self evaluateVisibility];
 }
 
-/// 前台 App 切换：SBDeviceApplicationSceneHandle client settings 更新回调
+/// 前台 App 切换：SBDeviceApplicationSceneHandle client settings 更新回调。
+/// 事件只作触发信号，真实是否在 App 内以系统前台场景集合为准（查询不可用时才退回事件推断）：
+/// 分屏里关掉其中一个 App 回到另一个 App 时，前台场景集合仍非空 → 保持 App 内，不会误判回主屏。
 - (void)onSceneForegroundUpdate:(NSArray *)info {
     if (![NSThread isMainThread]) {
         [self performSelectorOnMainThread:BMSel("onSceneForegroundUpdate:") withObject:info waitUntilDone:NO];
@@ -1552,6 +1864,30 @@ static void BMPrefsNotifyCallback(CFNotificationCenterRef center, void *observer
     if (info.count < 2) return;
     BOOL fg = [info[0] boolValue];
     id handle = (info[1] == [NSNull null]) ? nil : info[1];
+
+    NSInteger fgCount = BMCountExternalForegroundAppScenes();
+    if (fgCount >= 0) {
+        if (!fg) {
+            [self cancelForegroundVerify];
+            if (fgCount > 0) {
+                // 仍有其它前台 App 场景（分屏关闭其一 / App 间切换）：保持在 App 内
+                if (_fgSceneHandle == handle) _fgSceneHandle = nil;
+                return;
+            }
+            // 场景集合暂时为空：推迟 0.25s 再确认，避开 App 切换瞬间的空窗
+            [self scheduleForegroundVerify];
+            return;
+        }
+        _fgSceneHandle = handle;
+        [self cancelForegroundVerify];
+        if (_inForegroundApp) return;
+        _inForegroundApp = YES;
+        BMDebugLog(BMStr("fg app 1 (fgScenes=%ld event=1)"), (long)fgCount);
+        [self evaluateVisibility];
+        return;
+    }
+
+    // 查询接口不可用：退回纯事件推断
     if (fg) {
         _fgSceneHandle = handle;
         if (_inForegroundApp) return;
@@ -1563,11 +1899,42 @@ static void BMPrefsNotifyCallback(CFNotificationCenterRef center, void *observer
         if (!_inForegroundApp) return;
         _inForegroundApp = NO;
     }
-    BMDebugLog(BMStr("foreground app %d"), fg);
+    BMDebugLog(BMStr("foreground app %d (fallback)"), fg);
     [self evaluateVisibility];
 }
 
-/// 回到主屏（桌面控制器重新出现）：兜底清掉前台 App 标记
+- (void)cancelForegroundVerify {
+    if (_fgVerifyTimer) {
+        [_fgVerifyTimer invalidate];
+        _fgVerifyTimer = nil;
+    }
+}
+
+- (void)scheduleForegroundVerify {
+    [self cancelForegroundVerify];
+    _fgVerifyTimer = [NSTimer timerWithTimeInterval:0.25
+                                             target:self
+                                           selector:BMSel("verifyForegroundTimeout:")
+                                           userInfo:nil
+                                            repeats:NO];
+    [[NSRunLoop mainRunLoop] addTimer:_fgVerifyTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)verifyForegroundTimeout:(NSTimer *)timer {
+    if (timer != _fgVerifyTimer) return;
+    _fgVerifyTimer = nil;
+    NSInteger fgCount = BMCountExternalForegroundAppScenes();
+    if (fgCount < 0) return;
+    BOOL inApp = (fgCount > 0);
+    if (inApp == _inForegroundApp) return;
+    _inForegroundApp = inApp;
+    if (!inApp) _fgSceneHandle = nil;
+    BMDebugLog(BMStr("fg verify %d (fgScenes=%ld)"), inApp, (long)fgCount);
+    [self evaluateVisibility];
+}
+
+/// 回到主屏（桌面控制器重新出现）：先核对前台场景集合。
+/// 分屏关闭后回到原 App 时该回调也会出现，但前台场景集合仍非空 → 仍算 App 内，不显示追光流星。
 - (void)onHomeAppeared {
     if (![NSThread isMainThread]) {
         [self performSelectorOnMainThread:BMSel("onHomeAppeared") withObject:nil waitUntilDone:NO];
@@ -1578,10 +1945,25 @@ static void BMPrefsNotifyCallback(CFNotificationCenterRef center, void *observer
         _inForegroundApp = NO;
         return;
     }
+    NSInteger fgCount = BMCountExternalForegroundAppScenes();
+    if (fgCount >= 0) {
+        if (fgCount > 0) {
+            [self cancelForegroundVerify];
+            if (!_inForegroundApp) {
+                _inForegroundApp = YES;
+                BMDebugLog(BMStr("home appeared but fgScenes=%ld, keep in app"), (long)fgCount);
+                [self evaluateVisibility];
+            }
+            return;
+        }
+        // 主屏确实在前台：短延时确认一次，避开与场景回调的先后抖动
+        [self scheduleForegroundVerify];
+        return;
+    }
     BOOL changed = (_inForegroundApp || _fgSceneHandle != nil);
     _fgSceneHandle = nil;
     _inForegroundApp = NO;
-    if (changed) BMDebugLog(BMStr("home appeared"));
+    if (changed) BMDebugLog(BMStr("home appeared (fallback)"));
     [self evaluateVisibility];
 }
 
