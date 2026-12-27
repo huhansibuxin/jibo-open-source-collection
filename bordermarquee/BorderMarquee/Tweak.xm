@@ -214,21 +214,21 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
 static const NSUInteger kBMSiriRingCount = 4;
 static const NSUInteger kBMSiriStrokeCount[4] = { 8, 6, 6, 6 };
 static const CGFloat kBMSiriBaseWidths[4][8] = {
-    { 62.0, 48.0, 36.0, 26.0, 18.0, 12.0, 7.0, 3.6 },   // 底圈：整圈乳白柔光 → 内芯
-    { 46.0, 33.0, 23.0, 15.0,  9.0,  4.2 },             // 亮弧 A：主灯带（最宽最亮）
-    { 38.0, 27.0, 18.0, 11.0,  6.5,  3.2 },             // 亮弧 B
-    { 32.0, 22.0, 15.0,  9.0,  5.5,  2.8 }              // 亮弧 C：细快
+    { 36.0, 29.0, 22.5, 16.5, 11.5,  7.5, 4.8, 2.6 },   // 底圈：贴边乳白柔光 → 内芯（范围对齐 0.4.40 边缘带）
+    { 32.0, 24.5, 17.5, 11.5,  7.2,  4.0 },              // 亮弧 A：主灯带（最宽最亮，贴边）
+    { 27.0, 20.5, 15.0, 10.0,  6.0,  3.2 },              // 亮弧 B
+    { 23.0, 17.5, 12.5,  8.5,  5.0,  2.8 }               // 亮弧 C：细快
 };
 static const CGFloat kBMSiriBaseAlphas[4][8] = {
-    { 0.05, 0.07, 0.10, 0.14, 0.20, 0.30, 0.50, 0.80 },
+    { 0.05, 0.07, 0.10, 0.14, 0.20, 0.30, 0.48, 0.76 },
     { 0.08, 0.12, 0.20, 0.34, 0.62, 1.00 },
     { 0.08, 0.12, 0.20, 0.34, 0.62, 1.00 },
     { 0.08, 0.12, 0.20, 0.34, 0.62, 1.00 }
 };
 static const NSUInteger kBMSiriPaletteOffsets[4] = { 0, 3, 6, 9 };
 static const BOOL kBMSiriReverses[4] = { NO, NO, YES, NO };
-/// 色板白化比例：底圈偏乳白柔光、亮弧略降饱和（都更低对比 → 更朦胧）
-static const CGFloat kBMSiriWhitens[4] = { 0.30, 0.10, 0.10, 0.12 };
+/// 色板白化比例：轻量白化只在光带内层做柔化，不把整屏洗白
+static const CGFloat kBMSiriWhitens[4] = { 0.18, 0.06, 0.06, 0.08 };
 /// 亮弧占整圈周长比例（0 = 整圈连续，不跑动）；弧段拉长减少暗区间断的「分明」感
 static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
 
@@ -649,9 +649,9 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
         if (i == 0) {
             // 最外档加白晕：把光带外缘再散开一层，消除边线生硬感
             stroke.shadowColor = [UIColor whiteColor].CGColor;
-            stroke.shadowOpacity = 0.42;
+            stroke.shadowOpacity = 0.26;
             stroke.shadowOffset = CGSizeZero;
-            stroke.shadowRadius = widths[0] * 0.45;
+            stroke.shadowRadius = widths[0] * 0.20;
             stroke.shadowPath = _maskLayer.path;
         }
         [mask addSublayer:stroke];
@@ -723,7 +723,7 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
             s.path = _maskLayer.path;
             if (i == 0) {
                 s.shadowPath = _maskLayer.path;
-                s.shadowRadius = baseWidths[0] * scale * 0.45;
+                s.shadowRadius = baseWidths[0] * scale * 0.20;
             }
         }
     }

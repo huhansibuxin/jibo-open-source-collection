@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.41";
+static NSString *const kBMCURRENTVersion = @"0.4.42";
 static BOOL bmChangelogPresented = NO;
 static BOOL BMPostPrefsChanged(void);
 
@@ -339,6 +339,10 @@ static BOOL BMPostPrefsChanged(void);
 
 - (void)showChangelog {
         NSString *text =
+        @"0.4.42\n"
+        @"· 修复 0.4.41 光带扩散到整屏：收紧每圈描边宽度到 0.4.40 的边缘带范围（底圈最宽 62 → 36pt、亮弧 46/38/32 → 32/27/23pt）\n"
+        @"· 外缘白晕收窄（shadow 半径 0.45 → 0.20 倍宽度、透明度 0.42 → 0.26），底圈白化 30% → 18%，避免整屏泛白朦胧\n"
+        @"· 保留 12 色与 6–8 档同心羽化：仍是「贴边亮、向内渐淡」的窄边缘柔光，不铺满屏幕\n\n"
         @"0.4.41\n"
         @"· Siri 跑马灯色板扩为 12 色（对齐 Apple Intelligence 主色）：紫 / 蓝紫 / 亮蓝 / 青蓝 / 薄荷青 / 柠檬黄 / 琥珀橙 / 珊瑚橙 / 玫红 / 粉红 / 浅粉 / 亮紫，紫系只占 1/6，不再整圈偏紫\n"
         @"· 光带柔化去「一条条竖线」：每圈由 4–5 档同心描边加密到 6–8 档、透明度平滑递减形成连续羽化；最外档加白晕散边\n"
