@@ -25,30 +25,63 @@ const char *BMIslandScale     = "BMIslandScale";
 const char *BMIslandOffsetX   = "BMIslandOffsetX";
 const char *BMIslandOffsetY   = "BMIslandOffsetY";
 
+static NSString *BMPrefsKey(const char *k) {
+    if (k == NULL) return @"";
+    enum { kBMPrefsKeySlots = 64 };
+    static const char *keys[kBMPrefsKeySlots];
+    static __unsafe_unretained NSString *vals[kBMPrefsKeySlots];
+    static NSMutableArray<NSString *> *keep = nil;
+    uintptr_t h = (uintptr_t)k;
+    h ^= h >> 16;
+    h *= 0x45d9f3bu;
+    h ^= h >> 16;
+    size_t slot = (size_t)(h & (kBMPrefsKeySlots - 1));
+    for (size_t i = 0; i < kBMPrefsKeySlots; i++) {
+        size_t j = (slot + i) & (kBMPrefsKeySlots - 1);
+        if (keys[j] == k) return vals[j];
+        if (keys[j] == NULL) break;
+    }
+    NSString *s = [NSString stringWithUTF8String:k];
+    if (s == nil) s = @"";
+    if (keep == nil) keep = [NSMutableArray arrayWithCapacity:kBMPrefsKeySlots];
+    if (keep.count < kBMPrefsKeySlots) {
+        for (size_t i = 0; i < kBMPrefsKeySlots; i++) {
+            size_t j = (slot + i) & (kBMPrefsKeySlots - 1);
+            if (keys[j] == NULL) {
+                keys[j] = k;
+                vals[j] = s;
+                [keep addObject:s];
+                break;
+            }
+        }
+    }
+    return s;
+}
+
 @implementation BMPrefs
 
 + (NSUserDefaults *)defaults {
     // 全部调用都在主线程事件回调里，无并发竞态
     static NSUserDefaults *cached = nil;
     if (cached == nil) {
-        NSString *suite = [NSString stringWithUTF8String:kBMSuiteName];
+        NSString *suite = BMPrefsKey(kBMSuiteName);
         cached = [[NSUserDefaults alloc] initWithSuiteName:suite];
     }
     return cached;
 }
 
 + (BOOL)boolKey:(const char *)key default:(BOOL)def {
-    NSNumber *n = [[self defaults] objectForKey:[NSString stringWithUTF8String:key]];
+    NSNumber *n = [[self defaults] objectForKey:BMPrefsKey(key)];
     return n ? n.boolValue : def;
 }
 
 + (NSInteger)intKey:(const char *)key default:(NSInteger)def {
-    NSNumber *n = [[self defaults] objectForKey:[NSString stringWithUTF8String:key]];
+    NSNumber *n = [[self defaults] objectForKey:BMPrefsKey(key)];
     return n ? n.integerValue : def;
 }
 
 + (double)doubleKey:(const char *)key default:(double)def {
-    NSNumber *n = [[self defaults] objectForKey:[NSString stringWithUTF8String:key]];
+    NSNumber *n = [[self defaults] objectForKey:BMPrefsKey(key)];
     return n ? n.doubleValue : def;
 }
 
