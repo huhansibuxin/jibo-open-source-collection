@@ -34,12 +34,15 @@ jobs:
           xcodebuild -version
           sw_vers
 
-      - name: 安装打包依赖
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-          HOMEBREW_NO_ANALYTICS: 1
-        run: brew install ldid dpkg make
+      - name: 准备 ldid（Procursus 预编译；Intel runner 没有 Homebrew bottle）
+        run: |
+          set -e
+          mkdir -p "$HOME/bin"
+          curl -fL --retry 3 --retry-delay 2 -o "$HOME/bin/ldid" \
+            "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64"
+          chmod +x "$HOME/bin/ldid"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          "$HOME/bin/ldid" 2>&1 | head -1 || true
 
       - name: 安装 roothide/theos
         run: |
@@ -63,16 +66,16 @@ jobs:
             echo "===================== build $SCHEME"
             rm -rf packages
             make clean > /dev/null
-            make package ARCHS="arm64 arm64e" THEOS_PACKAGE_SCHEME=$SCHEME THEOS_PACKAGE_DEBUG=0 FINALPACKAGE=1
+            make package ARCHS="arm64 arm64e" THEOS_PACKAGE_SCHEME=$SCHEME THEOS_PACKAGE_DEBUG=0 FINALPACKAGE=1 THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
             DEB=$(ls -1t packages/*.deb | head -1)
             echo "产物：$DEB"
 
-            rm -rf /tmp/fix && mkdir -p /tmp/fix/root/DEBIAN
-            dpkg-deb -x "$DEB" /tmp/fix/root
-            dpkg-deb -e "$DEB" /tmp/fix/root/DEBIAN
+            rm -rf /tmp/fix && mkdir -p /tmp/fix/root
+            python3 tools/debpack.py x "$DEB" /tmp/fix/root
+            python3 tools/debpack.py e "$DEB" /tmp/fix/root/DEBIAN
 
-            PKG=$(awk '/^Package:/{print $2}' /tmp/fix/root/DEBIAN/control)
-            VER=$(awk '/^Version:/{print $2}' /tmp/fix/root/DEBIAN/control)
+            PKG=$(python3 tools/debpack.py f "$DEB" Package)
+            VER=$(python3 tools/debpack.py f "$DEB" Version)
 
             # 1) 注入 dylib：空签（对齐设备上可正常注入的参照）
             find /tmp/fix/root -name '*.dylib' | while read -r f; do
@@ -95,7 +98,7 @@ jobs:
             find /tmp/fix/root -name '.DS_Store' -delete
 
             # 5) 重打包（文件名带 scheme）
-            dpkg-deb --root-owner-group -b /tmp/fix/root "out/${PKG}_${VER}_${SCHEME}.deb"
+            python3 tools/debpack.py b /tmp/fix/root "out/${PKG}_${VER}_${SCHEME}.deb"
           done
           ls -l out
 
@@ -104,9 +107,9 @@ jobs:
           set -e
           for DEB in out/*.deb; do
             echo "########## $DEB"
-            dpkg-deb -I "$DEB" | sed -n '/Package/,/Description/p'
+            python3 tools/debpack.py I "$DEB" | sed -n '/Package/,/Description/p'
             rm -rf /tmp/check && mkdir -p /tmp/check
-            dpkg-deb -x "$DEB" /tmp/check
+            python3 tools/debpack.py x "$DEB" /tmp/check
             for f in $(find /tmp/check -name '*.dylib') $(find /tmp/check -path '*PreferenceBundles*' -type f ! -name '*.plist' ! -name '*.png'); do
               echo "===== $f"
               lipo -info "$f" || true
