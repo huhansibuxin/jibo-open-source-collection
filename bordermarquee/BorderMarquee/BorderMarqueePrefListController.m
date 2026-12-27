@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.37";
+static NSString *const kBMCURRENTVersion = @"0.4.38";
 static BOOL bmChangelogPresented = NO;
 static BOOL BMPostPrefsChanged(void);
 
@@ -339,6 +339,8 @@ static BOOL BMPostPrefsChanged(void);
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.38\n"
+        @"· 七彩追光流星每次启动随机选择起跑位置，回主屏不再固定从左上角出发\n\n"
         @"0.4.37\n"
         @"· 来消息灯效重做为 iOS 18 Siri 风格边缘流光：多圈同心极光晕边（柔和渐隐 + 色相流动 + 呼吸起伏）\n"
         @"· 修复分屏退出回到原 App 时追光流星误显示：前台 App 判定改为以系统真实前台场景集合为准，仅有事件作触发信号\n"

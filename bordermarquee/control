@@ -1,6 +1,6 @@
 Package: com.jiboteng.bordermarquee
 Name: 季伯灯
-Version: 0.4.37-test
+Version: 0.4.38-test
 Architecture: arm64
 Section: Tweaks
 Depends: mobilesubstrate, preferenceloader, firmware (>= 15.0), firmware (<< 17.3.2)

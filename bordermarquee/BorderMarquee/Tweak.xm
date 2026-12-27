@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <notify.h>
+#import <stdlib.h>
 #import <sys/sysctl.h>
 #import <objc/runtime.h>
 #import "BMPrefs.h"
@@ -1294,8 +1295,13 @@ static NSArray *BMSiriColors(NSUInteger offset) {
         CGFloat phase = -perimeter; // 负值沿路径正向（顺时针）推进
         if (_cachedDirection == 1) phase = perimeter; // 逆时针
         CABasicAnimation *scroll = [CABasicAnimation animationWithKeyPath:BMStr("lineDashPhase")];
-        scroll.fromValue = @(0.0);
-        scroll.toValue = @(phase);
+        // 七彩追光流星（模式 12）：每次启动随机选起跑珠位置，不再每次回主屏都从左上角出发
+        CGFloat startOffset = 0.0;
+        if (m == 12) {
+            startOffset = ((CGFloat)arc4random_uniform(10000) / 10000.0) * perimeter;
+        }
+        scroll.fromValue = @(startOffset);
+        scroll.toValue = @(startOffset + phase);
         scroll.duration = scrollDuration;
         scroll.repeatCount = HUGE_VALF;
         scroll.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
