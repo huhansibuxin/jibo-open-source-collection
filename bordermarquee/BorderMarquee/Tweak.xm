@@ -92,7 +92,7 @@ static SEL BMSel(const char *s) {
 /// 调试日志：常驻 fd 直写（去掉每次 open/seek/close 与 NSLog 同步输出），单文件上限 1MB 自动截断。
 /// 开关 BMEnableLog 关闭时直接返回：不格式化、不建文件、不落盘。
 /// 文件首行写版本头 `#BM <版本>`；检测到版本变化（升级 / 重装新包）时清空上一个版本的旧日志。
-static const char *const kBMLogVersion = "0.4.48";
+static const char *const kBMLogVersion = "0.4.51";
 
 static ssize_t BMWriteAll(int fd, const void *buf, size_t len) {
     const uint8_t *p = (const uint8_t *)buf;
@@ -331,45 +331,32 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     return vals;
 }
 
-/// Siri 跑马灯 6 圈共用参数（0.4.50：4 圈主体 + 2 圈慢速漂移色池）：
-/// {0} = 底圈柔光（整圈），{1..3} = 三段亮弧（dash 门控跑动），{4,5} = 多光心色池（大摆幅漂移、无 dash）
+/// Siri 跑马灯 4 圈共用参数（0.4.51 恢复 0.4.49 认可的观感）：
+/// {0} = 底圈柔光（整圈），{1..3} = 三段亮弧（dash 门控跑动）
 /// 共用同一张「贴边最浓 → 向内平滑淡出」的距离场 alpha 遮罩（每像素按到边缘的深度计算），
 /// 不再用多条描边 / 阴影叠加：alpha 沿法线单调连续衰减，物理上不可能出现台阶或竖条；
 /// 各圈只负责自己的色相（圆锥渐变）、亮弧门控、呼吸与跑动速度。
-static const NSUInteger kBMSiriRingCount = 6;
+/// 0.4.50 的 A（(1-t)^3 贴边亮核 + 1.55 倍柔光裙边）与 B（+2 圈色池）已回退：
+/// 亮核过陡会在贴边形成一条锐利细线、与内侧柔光出现可见分界，观感反而不如 (1-t)^2 的连续渐变。
+static const NSUInteger kBMSiriRingCount = 4;
 static const CGFloat kBMSiriBandWidthDefault = 24.0;   // 光带默认宽度（pt，可由设置页 BMSiriWidth 12–48 调整）
 static const CGFloat kBMSiriBandWidthMin = 12.0;
 static const CGFloat kBMSiriBandWidthMax = 48.0;
-static const NSUInteger kBMSiriPaletteOffsets[6] = { 0, 3, 6, 9, 2, 7 };
-static const BOOL kBMSiriReverses[6] = { NO, NO, YES, NO, YES, NO };
+static const NSUInteger kBMSiriPaletteOffsets[4] = { 0, 3, 6, 9 };
+static const BOOL kBMSiriReverses[4] = { NO, NO, YES, NO };
 /// 色板白化比例：尽量保持贴边色彩纯度，仅底圈略柔化
-static const CGFloat kBMSiriWhitens[6] = { 0.06, 0.0, 0.0, 0.0, 0.0, 0.0 };
+static const CGFloat kBMSiriWhitens[4] = { 0.06, 0.0, 0.0, 0.0 };
 /// 亮弧占整圈周长比例（0 = 整圈连续，不跑动）
-static const CGFloat kBMSiriDashRatios[6] = { 0.0, 0.38, 0.28, 0.20, 0.0, 0.0 };
+static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
 
-/// 0.4.50 方案 A：高斯柔光裙边
-/// 核心 (1-t)^3 比原来 (1-t)^2 更收紧、更贴边；再叠一层向外扩散到 band*1.55 的柔和裙边，
-/// 类似给光带加了一层高斯模糊副本，近处亮、远处慢慢化开。
-static const CGFloat kBMSiriSkirtScale = 1.55;
-static const CGFloat kBMSiriSkirtWeight = 0.40;
-
-/// 渐变曲线：depth = 到外边缘的垂直/径向深度（pt），0 处最浓（1.0），到裙边末端平滑归零。
+/// 渐变曲线：depth = 到外边缘的垂直/径向深度（pt），0 处最浓（1.0），到 band 处平滑归零。
+/// 用 (1 - t)^2 让最边缘最亮、向内衰减越来越缓（模拟光晕连续散开），不是分段常数、也没有贴边锐利细线。
 static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     if (!isfinite(depth) || band <= 0.0) return 0.0;
     if (depth < 0.0) return 0.0;
-    CGFloat a = 0.0;
-    if (depth < band) {
-        CGFloat t = 1.0 - depth / band;
-        a = t * t * t;                       // 亮核：更陡的贴边聚拢
-    }
-    CGFloat wide = band * kBMSiriSkirtScale;
-    if (depth < wide) {
-        CGFloat u = 1.0 - depth / wide;
-        CGFloat skirt = kBMSiriSkirtWeight * u * u;   // 柔光裙边：模拟高斯模糊尾
-        if (skirt > a) a = skirt;
-    }
-    if (a > 1.0) a = 1.0;
-    return a;
+    if (depth >= band) return 0.0;
+    CGFloat t = 1.0 - depth / band;
+    return t * t;
 }
 
 #pragma mark - 边框灯条视图
@@ -890,9 +877,8 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     CGFloat ey = halfH - r;
     if (ex < 0.0) ex = 0.0;
     if (ey < 0.0) ey = 0.0;
-    const CGFloat wideBand = band * kBMSiriSkirtScale;
     const CGFloat invScale = 1.0 / devScale;
-    const CGFloat rowReach = r + wideBand + 2.0;   // 超出此纵向距离的行整行 alpha 必为 0
+    const CGFloat rowReach = r + band + 2.0;       // 超出此纵向距离的行整行 alpha 必为 0
 
     for (size_t py = 0; py < ph; py++) {
         CGFloat y = b.origin.y + ((CGFloat)py + 0.5) * invScale;
@@ -1070,8 +1056,8 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     BOOL inward = ![self siriBandFadesOutward];
     UIImage *bandImg = [self siriBandImageForBounds:b edgeRect:edgeRect radius:edgeR band:bandW inward:inward];
     CGImageRef bandCG = bandImg.CGImage;
-    // 门控描边要覆盖「亮核 + 高斯柔光裙边」全部范围（光带从贴边向内延伸到 band * 裙边倍数）
-    CGFloat gateW = 2.0 * (bandW * kBMSiriSkirtScale + 10.0);
+    // 门控描边只需覆盖光带本身（中心线到带外缘各 bandW）
+    CGFloat gateW = 2.0 * bandW + 4.0;
 
     for (NSUInteger i = 0; i < _siriRings.count && i < kBMSiriRingCount; i++) {
         CALayer *ring = _siriRings[i];
@@ -1273,16 +1259,6 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
              spinDuration:8.0 clockwise:YES wobble:0.030
              breathPeriod:1.9 breathMin:0.66 breathMax:1.0
               lapDuration:2.3];
-    // 0.4.50 方案 B：两团慢速对向漂移的色池（光心大摆幅游走 + 低透明度呼吸），
-    // 与圆锥渐变叠加后形成多处色彩互相融汇的液态感（纯 CoreAnimation，GPU 插值，无逐帧 CPU）
-    [self animateSiriRing:_siriRings[4] gradient:_siriGrads[4]
-             spinDuration:16.0 clockwise:NO wobble:0.120
-             breathPeriod:3.4 breathMin:0.24 breathMax:0.52
-              lapDuration:0.0];
-    [self animateSiriRing:_siriRings[5] gradient:_siriGrads[5]
-             spinDuration:22.0 clockwise:YES wobble:0.150
-             breathPeriod:4.6 breathMin:0.20 breathMax:0.46
-              lapDuration:0.0];
     [self playSiriPop];
 }
 
@@ -2080,6 +2056,11 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
 - (void)_addBulletin:(id)bulletin {
     %orig;
     @try {
+        // SpringBoard 启动 / 重载时会把已有通知批量重放一遍（日志中同一秒多次 notify start）。
+        // 按 publishDate 过滤：发布时间明显早于当前（>3s）视为历史重放，不触发灯效。
+        NSDate *pub = nil;
+        @try { pub = [bulletin valueForKey:BMStr("publishDate")]; } @catch (id e) {}
+        if ([pub isKindOfClass:[NSDate class]] && [pub timeIntervalSinceNow] < -3.0) return;
         [[BMManager shared] onNotificationReceived];
     } @catch (id e) {}
 }
