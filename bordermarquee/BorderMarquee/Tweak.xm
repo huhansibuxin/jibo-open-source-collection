@@ -14,8 +14,8 @@
 //   - 主屏 / 锁屏：常显「七彩追光流星」（模式 12，单珠追逐 + 七色循环，每次启动随机起跑位置）
 //   - 进入前台 App：隐藏（含分屏 / 浮窗：只要还有前台 App 场景就不算回主屏）
 //   - 任意界面（主屏 / 锁屏 / App 内）来消息：切为「Siri 跑马灯」（模式 11，
-//     底圈柔光 + 多段亮弧沿边框跑动：dash 相位滚动 + 圆锥换色 + 亮度/线宽双通道呼吸
-//     + 触发爆发包络），停留 BMNotifySeconds（默认 8 秒）后恢复：主屏/锁屏回到追光流星，App 内隐藏
+//     底圈乳白柔光 + 多段亮弧沿边框跑动：dash 相位滚动 + 12 色圆锥换色 + 亮度/线宽双通道呼吸
+//     + 触发爆发包络；每圈 6–8 档同心描边羽化 + 外缘白晕，光带朦胧），停留 BMNotifySeconds（默认 8 秒）后恢复：主屏/锁屏回到追光流星，App 内隐藏
 //   - 多条消息在计时内再次到达：重新计时
 //   - 全部状态由精确事件驱动：
 //       通知      → BBServer _addBulletin:
@@ -124,28 +124,50 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return palette;
 }
 
-/// iOS 18 Siri 跑马灯调色板（0.4.40）：对齐开源复刻 Apple Intelligence 边缘光的 7 色池
-/// （紫 → 蓝紫 → 浅蓝 → 粉 → 珊瑚 → 琥珀 → 亮紫闭合成环），相邻色平滑过渡；
-/// 同一色板同时喂给「底圈柔光」与多段「亮弧」，弧内再由圆锥渐变展开色相。
+/// iOS 18 Siri 跑马灯调色板（0.4.41）：对齐 Apple Intelligence 边缘光实际主色，
+/// 从以紫为主扩为 12 色环：紫 → 蓝紫 → 亮蓝 → 青蓝 → 薄荷青 → 柠檬黄 → 琥珀橙 →
+/// 珊瑚橙 → 玫红 → 粉红 → 浅粉 → 亮紫，首尾闭合；紫系仅占 2/12，不再一边倒。
 static NSArray<UIColor *> *BMSiriPalette(void) {
     static NSArray<UIColor *> *palette = nil;
     if (palette == nil) {
         palette = @[
-            [UIColor colorWithRed:188.0 / 255.0 green:130.0 / 255.0 blue:243.0 / 255.0 alpha:1.0], // #BC82F3
-            [UIColor colorWithRed:170.0 / 255.0 green:110.0 / 255.0 blue:238.0 / 255.0 alpha:1.0], // #AA6EEE
-            [UIColor colorWithRed:141.0 / 255.0 green:159.0 / 255.0 blue:255.0 / 255.0 alpha:1.0], // #8D9FFF
-            [UIColor colorWithRed:245.0 / 255.0 green:185.0 / 255.0 blue:234.0 / 255.0 alpha:1.0], // #F5B9EA
-            [UIColor colorWithRed:255.0 / 255.0 green:103.0 / 255.0 blue:120.0 / 255.0 alpha:1.0], // #FF6778
-            [UIColor colorWithRed:255.0 / 255.0 green:186.0 / 255.0 blue:113.0 / 255.0 alpha:1.0], // #FFBA71
-            [UIColor colorWithRed:198.0 / 255.0 green:134.0 / 255.0 blue:255.0 / 255.0 alpha:1.0]  // #C686FF
+            [UIColor colorWithRed:188.0 / 255.0 green:130.0 / 255.0 blue:243.0 / 255.0 alpha:1.0], // #BC82F3 紫
+            [UIColor colorWithRed:141.0 / 255.0 green:159.0 / 255.0 blue:255.0 / 255.0 alpha:1.0], // #8D9FFF 蓝紫
+            [UIColor colorWithRed:91.0 / 255.0  green:157.0 / 255.0 blue:255.0 / 255.0 alpha:1.0], // #5B9DFF 亮蓝
+            [UIColor colorWithRed:79.0 / 255.0  green:216.0 / 255.0 blue:255.0 / 255.0 alpha:1.0], // #4FD8FF 青蓝
+            [UIColor colorWithRed:140.0 / 255.0 green:245.0 / 255.0 blue:224.0 / 255.0 alpha:1.0], // #8CF5E0 薄荷青
+            [UIColor colorWithRed:255.0 / 255.0 green:226.0 / 255.0 blue:122.0 / 255.0 alpha:1.0], // #FFE27A 柠檬黄
+            [UIColor colorWithRed:255.0 / 255.0 green:184.0 / 255.0 blue:107.0 / 255.0 alpha:1.0], // #FFB86B 琥珀橙
+            [UIColor colorWithRed:255.0 / 255.0 green:138.0 / 255.0 blue:107.0 / 255.0 alpha:1.0], // #FF8A6B 珊瑚橙
+            [UIColor colorWithRed:255.0 / 255.0 green:103.0 / 255.0 blue:120.0 / 255.0 alpha:1.0], // #FF6778 玫红
+            [UIColor colorWithRed:255.0 / 255.0 green:158.0 / 255.0 blue:214.0 / 255.0 alpha:1.0], // #FF9ED6 粉红
+            [UIColor colorWithRed:245.0 / 255.0 green:185.0 / 255.0 blue:234.0 / 255.0 alpha:1.0], // #F5B9EA 浅粉
+            [UIColor colorWithRed:198.0 / 255.0 green:134.0 / 255.0 blue:255.0 / 255.0 alpha:1.0]  // #C686FF 亮紫
         ];
     }
     return palette;
 }
 
-/// 取环形排布的 CGColor（offset 错开色池，reverse 反向），首尾闭合保证无缝
-static NSArray *BMSiriColors(NSUInteger offset, BOOL reverse) {
+/// 色池整体向白色混合比例 whiten（0 = 原色，1 = 纯白）：
+/// 底圈用较高值做「乳白柔光」铺底，亮弧用低值略降饱和，整体更朦胧不刺眼
+static NSArray<UIColor *> *BMSiriSoftPalette(CGFloat whiten) {
     NSArray<UIColor *> *base = BMSiriPalette();
+    if (whiten <= 0.0) return base;
+    NSMutableArray<UIColor *> *arr = [NSMutableArray arrayWithCapacity:base.count];
+    for (UIColor *c in base) {
+        CGFloat r = 0, g = 0, b = 0, a = 0;
+        if (![c getRed:&r green:&g blue:&b alpha:&a]) continue;
+        r += (1.0 - r) * whiten;
+        g += (1.0 - g) * whiten;
+        b += (1.0 - b) * whiten;
+        [arr addObject:[UIColor colorWithRed:r green:g blue:b alpha:a]];
+    }
+    return [arr copy];
+}
+
+/// 取环形排布的 CGColor（offset 错开色池，reverse 反向，whiten 白化柔化），首尾闭合保证无缝
+static NSArray *BMSiriColors(NSUInteger offset, BOOL reverse, CGFloat whiten) {
+    NSArray<UIColor *> *base = BMSiriSoftPalette(whiten);
     NSUInteger n = base.count;
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:n + 1];
     for (NSUInteger i = 0; i <= n; i++) {
@@ -186,25 +208,29 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     return vals;
 }
 
-/// Siri 跑马灯 4 圈共用几何参数：{0} = 底圈柔光（整圈连续），{1..3} = 三段亮弧（dash 沿边框跑动）
+/// Siri 跑马灯 4 圈共用几何参数（0.4.41 柔化）：{0} = 底圈柔光（整圈连续），{1..3} = 三段亮弧（dash 沿边框跑动）
+/// 每圈由 6–8 档同心描边叠成：宽度递增、透明度平滑递减，把原来的 4–5 档「台阶」拉成连续羽化，
+/// 光带从亮芯到外晕无硬边，视觉上不再是一段段分明的条带
 static const NSUInteger kBMSiriRingCount = 4;
-static const NSUInteger kBMSiriStrokeCount[4] = { 5, 4, 4, 4 };
-static const CGFloat kBMSiriBaseWidths[4][5] = {
-    { 46.0, 32.0, 20.0, 10.0, 4.2 },   // 底圈：大范围柔光 → 内圈亮芯
-    { 34.0, 20.0, 10.0, 4.0 },         // 亮弧 A：主灯带（最粗最亮）
-    { 28.0, 16.0, 8.0, 3.2 },          // 亮弧 B
-    { 24.0, 13.0, 6.0, 2.6 }           // 亮弧 C：细快
+static const NSUInteger kBMSiriStrokeCount[4] = { 8, 6, 6, 6 };
+static const CGFloat kBMSiriBaseWidths[4][8] = {
+    { 62.0, 48.0, 36.0, 26.0, 18.0, 12.0, 7.0, 3.6 },   // 底圈：整圈乳白柔光 → 内芯
+    { 46.0, 33.0, 23.0, 15.0,  9.0,  4.2 },             // 亮弧 A：主灯带（最宽最亮）
+    { 38.0, 27.0, 18.0, 11.0,  6.5,  3.2 },             // 亮弧 B
+    { 32.0, 22.0, 15.0,  9.0,  5.5,  2.8 }              // 亮弧 C：细快
 };
-static const CGFloat kBMSiriBaseAlphas[4][5] = {
-    { 0.09, 0.12, 0.18, 0.34, 0.72 },
-    { 0.18, 0.26, 0.55, 1.00 },
-    { 0.16, 0.24, 0.52, 1.00 },
-    { 0.15, 0.22, 0.50, 1.00 }
+static const CGFloat kBMSiriBaseAlphas[4][8] = {
+    { 0.05, 0.07, 0.10, 0.14, 0.20, 0.30, 0.50, 0.80 },
+    { 0.08, 0.12, 0.20, 0.34, 0.62, 1.00 },
+    { 0.08, 0.12, 0.20, 0.34, 0.62, 1.00 },
+    { 0.08, 0.12, 0.20, 0.34, 0.62, 1.00 }
 };
-static const NSUInteger kBMSiriPaletteOffsets[4] = { 0, 2, 4, 6 };
+static const NSUInteger kBMSiriPaletteOffsets[4] = { 0, 3, 6, 9 };
 static const BOOL kBMSiriReverses[4] = { NO, NO, YES, NO };
-/// 亮弧占整圈周长比例（0 = 整圈连续，不跑动）
-static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.30, 0.22, 0.15 };
+/// 色板白化比例：底圈偏乳白柔光、亮弧略降饱和（都更低对比 → 更朦胧）
+static const CGFloat kBMSiriWhitens[4] = { 0.30, 0.10, 0.10, 0.12 };
+/// 亮弧占整圈周长比例（0 = 整圈连续，不跑动）；弧段拉长减少暗区间断的「分明」感
+static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
 
 #pragma mark - 边框灯条视图
 
@@ -599,12 +625,13 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.30, 0.22, 0.15 };
 
 #pragma mark - iOS 18 Siri 跑马灯（通知灯效，模式 11）
 
-/// 单圈：固定环形遮罩（多档线宽同心叠加模拟柔和渐隐）+ 独立圆锥渐变（7 色池循环）
+/// 单圈：固定环形遮罩（多档线宽同心叠成连续羽化）+ 独立圆锥渐变（12 色池循环，按 whiten 白化柔化）
 - (CALayer *)siriRingWithWidths:(const CGFloat *)widths
                          alphas:(const CGFloat *)alphas
                           count:(NSUInteger)count
                   paletteOffset:(NSUInteger)paletteOffset
-                        reverse:(BOOL)reverse {
+                        reverse:(BOOL)reverse
+                         whiten:(CGFloat)whiten {
     CALayer *ring = [CALayer layer];
     ring.frame = self.bounds;
 
@@ -619,6 +646,14 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.30, 0.22, 0.15 };
         stroke.lineCap = kCALineCapRound;
         stroke.lineJoin = kCALineJoinRound;
         stroke.path = _maskLayer.path;
+        if (i == 0) {
+            // 最外档加白晕：把光带外缘再散开一层，消除边线生硬感
+            stroke.shadowColor = [UIColor whiteColor].CGColor;
+            stroke.shadowOpacity = 0.42;
+            stroke.shadowOffset = CGSizeZero;
+            stroke.shadowRadius = widths[0] * 0.45;
+            stroke.shadowPath = _maskLayer.path;
+        }
         [mask addSublayer:stroke];
     }
     ring.mask = mask;
@@ -631,7 +666,7 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.30, 0.22, 0.15 };
     grad.frame = CGRectMake((b.size.width - diag) / 2.0, (b.size.height - diag) / 2.0, diag, diag);
     grad.startPoint = CGPointMake(0.5, 0.5);
     grad.endPoint = CGPointMake(0.5, 1.0);
-    grad.colors = BMSiriColors(paletteOffset, reverse);
+    grad.colors = BMSiriColors(paletteOffset, reverse, whiten);
     grad.contentsScale = 1.5;   // 软光晕不需要 3x 栅格，省显存
     [ring addSublayer:grad];
     return ring;
@@ -652,7 +687,8 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.30, 0.22, 0.15 };
                                          alphas:kBMSiriBaseAlphas[i]
                                           count:kBMSiriStrokeCount[i]
                                   paletteOffset:kBMSiriPaletteOffsets[i]
-                                        reverse:kBMSiriReverses[i]];
+                                        reverse:kBMSiriReverses[i]
+                                         whiten:kBMSiriWhitens[i]];
         [rings addObject:ring];
         [_siriRoot addSublayer:ring];
         for (CALayer *sub in ring.sublayers) {
@@ -685,6 +721,10 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.30, 0.22, 0.15 };
             s.frame = b;
             s.lineWidth = baseWidths[i] * scale;
             s.path = _maskLayer.path;
+            if (i == 0) {
+                s.shadowPath = _maskLayer.path;
+                s.shadowRadius = baseWidths[0] * scale * 0.45;
+            }
         }
     }
     for (CALayer *sub in ring.sublayers) {

@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.40";
+static NSString *const kBMCURRENTVersion = @"0.4.41";
 static BOOL bmChangelogPresented = NO;
 static BOOL BMPostPrefsChanged(void);
 
@@ -339,6 +339,10 @@ static BOOL BMPostPrefsChanged(void);
 
 - (void)showChangelog {
         NSString *text =
+        @"0.4.41\n"
+        @"· Siri 跑马灯色板扩为 12 色（对齐 Apple Intelligence 主色）：紫 / 蓝紫 / 亮蓝 / 青蓝 / 薄荷青 / 柠檬黄 / 琥珀橙 / 珊瑚橙 / 玫红 / 粉红 / 浅粉 / 亮紫，紫系只占 1/6，不再整圈偏紫\n"
+        @"· 光带柔化去「一条条竖线」：每圈由 4–5 档同心描边加密到 6–8 档、透明度平滑递减形成连续羽化；最外档加白晕散边\n"
+        @"· 底圈改为乳白柔光（色板白化 30%）、亮弧略降饱和；亮弧占整圈比例拉长为 38% / 28% / 20%，暗区更短更连贯\n\n"
         @"0.4.40\n"
         @"· 来消息灯效改为 Siri 跑马灯：底圈整圈柔光铺底 + 三段亮弧（30% / 22% / 15% 周长）沿边框跑动，主弧顺时针、副弧逆时针对向交汇\n"
         @"· 色板换成开源复刻 Apple Intelligence 边缘光的 7 色池（紫 / 蓝紫 / 浅蓝 / 粉 / 珊瑚 / 琥珀 / 亮紫），弧内由圆锥渐变展开色相\n"
