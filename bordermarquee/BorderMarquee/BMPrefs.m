@@ -11,6 +11,7 @@ const char *kBMGlow           = "BMGlow";
 const char *BMBrightness      = "BMBrightness";
 const char *BMNotifyFlash     = "BMNotifyFlash";
 const char *kBMNotifySeconds  = "BMNotifySeconds";
+const char *kBMSiriWidth      = "BMSiriWidth";
 const char *BMCornerRadius    = "BMCornerRadius";
 const char *BMTopInset        = "BMTopInset";
 const char *BMAutoNotch       = "BMAutoNotch";
@@ -61,14 +62,25 @@ static NSString *BMPrefsKey(const char *k) {
 
 @implementation BMPrefs
 
+// 全部调用都在主线程事件回调里，无并发竞态
+static NSUserDefaults *sBMPrefsDefaults = nil;
+
 + (NSUserDefaults *)defaults {
-    // 全部调用都在主线程事件回调里，无并发竞态
-    static NSUserDefaults *cached = nil;
-    if (cached == nil) {
+    if (sBMPrefsDefaults == nil) {
         NSString *suite = BMPrefsKey(kBMSuiteName);
-        cached = [[NSUserDefaults alloc] initWithSuiteName:suite];
+        NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:suite];
+        [d synchronize];
+        sBMPrefsDefaults = d;
     }
-    return cached;
+    return sBMPrefsDefaults;
+}
+
++ (void)reloadDefaults {
+    // 设置页改完偏好通过 Darwin 通知到达这里：丢掉旧实例重新从 cfprefsd 取，避免长驻进程读到旧缓存
+    NSString *suite = BMPrefsKey(kBMSuiteName);
+    NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    [d synchronize];
+    sBMPrefsDefaults = d;
 }
 
 + (BOOL)boolKey:(const char *)key default:(BOOL)def {

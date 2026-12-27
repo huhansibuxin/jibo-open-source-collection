@@ -168,6 +168,7 @@ static BOOL BMPostPrefsChanged(void);
 }
 
 - (void)onPrefsChanged:(NSNotification *)note {
+    [BMPrefsSuite() synchronize];
     BMPostPrefsChanged();
     [self performSelectorOnMainThread:@selector(refreshAndPreview) withObject:nil waitUntilDone:NO];
 }
@@ -323,14 +324,9 @@ static BOOL BMPostTestNotify(void) {
 }
 
 - (void)testNotify {
-    BOOL ok = BMPostTestNotify();
-    NSString *msg = ok ? @"已发出测试信号，回到桌面 / 锁屏或留在任意 App，边框应立刻从「七彩追光流星」切为「Siri 跑马灯」，停留设定秒数后自动恢复。"
-                       : @"测试通道不可用，请直接发一条微信消息验证。";
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"通知灯效测试"
-                                                              message:msg
-                                                       preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:a animated:YES completion:nil];
+    // 直接把当前偏好落盘后再发跨进程事件：不弹窗，SpringBoard 立刻出 Siri 跑马灯
+    [BMPrefsSuite() synchronize];
+    BMPostTestNotify();
 }
 
 @end

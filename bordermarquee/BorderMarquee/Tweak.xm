@@ -336,7 +336,9 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
 /// 不再用多条描边 / 阴影叠加：alpha 沿法线单调连续衰减，物理上不可能出现台阶或竖条；
 /// 各圈只负责自己的色相（圆锥渐变）、亮弧门控、呼吸与跑动速度。
 static const NSUInteger kBMSiriRingCount = 4;
-static const CGFloat kBMSiriBandWidth = 24.0;     // 光带范围（pt，贴边向内淡出的宽度，随屏宽缩放）
+static const CGFloat kBMSiriBandWidthDefault = 24.0;   // 光带默认宽度（pt，可由设置页 BMSiriWidth 12–48 调整）
+static const CGFloat kBMSiriBandWidthMin = 12.0;
+static const CGFloat kBMSiriBandWidthMax = 48.0;
 static const NSUInteger kBMSiriPaletteOffsets[4] = { 0, 3, 6, 9 };
 static const BOOL kBMSiriReverses[4] = { NO, NO, YES, NO };
 /// 色板白化比例：尽量保持贴边色彩纯度，仅底圈略柔化
@@ -392,6 +394,8 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     CGFloat _cachedBrightness;
     BOOL _cachedNotchWrap;
     CGFloat _cachedNotchRatio;
+    CGFloat _cachedSiriBand;    // Siri 光带宽度偏好快照
+    BOOL _siriBandDirty;        // 光带宽度变了但还没重建 SDF / 门控描边（隐藏时只记脏，显示时再算）
 
     // iOS 18 Siri 跑马灯（来消息灯效）：
     //   _siriRings[0] = 底圈柔光（整圈连续渐变，慢转 + 呼吸）
@@ -445,6 +449,8 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
         _cachedBrightness = -1;
         _cachedNotchWrap = NO;
         _cachedNotchRatio = -1;
+        _cachedSiriBand = -1;
+        _siriBandDirty = NO;
     }
     return self;
 }
@@ -483,6 +489,14 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
         if (width > 12.0) width = 12.0;
     }
     return width;
+}
+
+/// Siri 光带宽度（pt，贴边向内淡出的范围）：设置页「Siri 光带宽度 12–48pt」可调，默认 24
+- (CGFloat)siriBandWidth {
+    CGFloat band = [BMPrefs doubleKey:kBMSiriWidth default:kBMSiriBandWidthDefault];
+    if (!isfinite(band) || band < kBMSiriBandWidthMin) band = kBMSiriBandWidthMin;
+    if (band > kBMSiriBandWidthMax) band = kBMSiriBandWidthMax;
+    return band;
 }
 
 - (CGFloat)currentEdgeInset {
@@ -679,6 +693,7 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
 /// 仅比较「几何 / 外观 / 动画参数」配置；灯效模式（来消息 Siri / 低电量红闪）由 syncModeIfNeeded 轻量切换
 - (BOOL)configChanged {
     CGFloat width = [self currentLineWidth];
+    CGFloat siriBand = [self siriBandWidth];
     CGFloat speed = [BMPrefs doubleKey:kBMSpeed default:0.5];
     NSInteger direction = [BMPrefs intKey:kBMDirection default:0];
     CGFloat glow = [BMPrefs doubleKey:kBMGlow default:0.55];
@@ -687,7 +702,7 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     CGFloat brightness = [self currentBrightness];
     BOOL notchWrap = [BMPrefs boolKey:kBMNotchWrap default:NO];
     CGFloat notchRatio = [BMPrefs doubleKey:kBMNotchWidth default:38.0];
-    return (width != _cachedWidth || speed != _cachedSpeed ||
+    return (width != _cachedWidth || siriBand != _cachedSiriBand || speed != _cachedSpeed ||
             direction != _cachedDirection || glow != _cachedGlow ||
             topInset != _cachedTopInset || cornerRadius != _cachedCornerRadius ||
             brightness != _cachedBrightness ||
@@ -711,11 +726,17 @@ static inline CGFloat BMSiriBandAlpha(CGFloat depth, CGFloat band) {
     CGFloat brightness = [self currentBrightness];
     BOOL notchWrap = [BMPrefs boolKey:kBMNotchWrap default:NO];
     CGFloat notchRatio = [BMPrefs doubleKey:kBMNotchWidth default:38.0];
+    CGFloat siriBand = [self siriBandWidth];
 
     // 只有几何相关项变化才重算路径与 SDF 遮罩；仅速度 / 方向 / 光晕 / 亮度变化只重刷外观与动画
     BOOL geometryChanged = (_cachedWidth < 0.0 || width != _cachedWidth ||
                             topInset != _cachedTopInset || cornerRadius != _cachedCornerRadius ||
                             notchWrap != _cachedNotchWrap || notchRatio != _cachedNotchRatio);
+    // 光带宽度变化只需重建 SDF 遮罩与门控描边宽度，不重算主路径；隐藏时先记脏，进 Siri 态再算
+    if (siriBand != _cachedSiriBand) {
+        _siriBandDirty = YES;
+    }
+    _cachedSiriBand = siriBand;
 
     _cachedWidth = width;
     _cachedSpeed = speed;
@@ -1004,7 +1025,7 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     if (!isfinite(wscale) || wscale < 0.12) wscale = 0.12;
     if (wscale > 1.0) wscale = 1.0;
 
-    CGFloat bandW = kBMSiriBandWidth * wscale;
+    CGFloat bandW = [self siriBandWidth] * wscale;
     CGFloat edgeR = 0.0;
     CGRect edgeRect = [self siriBandEdgeRectWithRadius:&edgeR];
     BOOL inward = ![self siriBandFadesOutward];
@@ -1042,11 +1063,17 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
         }
     }
     [self applySiriDashPatterns];
+    _siriBandDirty = NO;
 }
 
 - (void)applySiriGlow {
     _strokeLayer.hidden = YES;
     [self buildSiriLayersIfNeeded];   // 首次构建时内部已 syncSiriGeometry；几何变化走 rebuildPath
+    if (_siriBandDirty) {
+        // 光带宽度在设置页调过：进 Siri 态时一次性重建 SDF 遮罩与门控描边（拖动滑块期间不反复算）
+        _siriBandDirty = NO;
+        [self syncSiriGeometry];
+    }
     _siriRoot.hidden = NO;
 }
 
@@ -1594,6 +1621,8 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
 }
 
 - (void)onPrefsChangedOnMain {
+    // 跨进程偏好变更：先丢掉旧 NSUserDefaults 缓存重新同步，否则拖完滑块仍是旧值（“调了没用”）
+    [BMPrefs reloadDefaults];
     // 实际是否有配置变化由 configChanged 精确判断，不再强制全量重建
     [self evaluateVisibility];
 }
@@ -1614,6 +1643,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
         [self performSelectorOnMainThread:BMSel("onTestNotify") withObject:nil waitUntilDone:NO];
         return;
     }
+    [BMPrefs reloadDefaults];
     [self flashForNotification];
 }
 

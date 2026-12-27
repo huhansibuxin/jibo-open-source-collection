@@ -48,6 +48,32 @@
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
+			<real>24.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMSiriWidth</string>
+			<key>label</key>
+			<string>Siri 光带宽度 12–48pt</string>
+			<key>max</key>
+			<real>48.0</real>
+			<key>min</key>
+			<real>12.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>testNotify</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>试一下 Siri 跑马灯</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
 			<real>8.0</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
@@ -61,14 +87,6 @@
 			<real>1.0</real>
 			<key>showValue</key>
 			<true/>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>testNotify</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>试一下 Siri 跑马灯</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -88,7 +106,7 @@
 			<key>key</key>
 			<string>BMWidth</string>
 			<key>label</key>
-			<string>灯带宽度 1–12pt</string>
+			<string>追光流星宽度 1–12pt</string>
 			<key>max</key>
 			<real>12.0</real>
 			<key>min</key>

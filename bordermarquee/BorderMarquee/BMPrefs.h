@@ -47,12 +47,16 @@ extern const char *BMIslandScale;
 extern const char *BMIslandOffsetX;
 /// 灵动岛环上下微调（double，pt，-10 – 10）
 extern const char *BMIslandOffsetY;
+/// 来消息 Siri 光带宽度（double，pt，12 – 48，贴边向内淡出的范围）
+extern const char *kBMSiriWidth;
 /// 调试日志开关（bool，默认开；关闭后不写 debug.log）
 extern const char *kBMEnableLog;
 
 @interface BMPrefs : NSObject
 
 + (NSUserDefaults *)defaults;
+/// 跨进程偏好变更后调用：丢弃旧缓存并重新从磁盘同步（否则 SpringBoard 侧读到旧值）
++ (void)reloadDefaults;
 + (BOOL)boolKey:(const char *)key default:(BOOL)def;
 + (NSInteger)intKey:(const char *)key default:(NSInteger)def;
 + (double)doubleKey:(const char *)key default:(double)def;

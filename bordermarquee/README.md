@@ -1,8 +1,8 @@
 # 季伯边框跑马灯（BorderMarquee）
 
-屏幕内边缘四周跑马灯带越狱插件（0.4.48）。灯带紧贴屏幕内边缘，圆角跟随屏幕曲率；覆盖层不拦截任何触控。
+屏幕内边缘四周跑马灯带越狱插件（0.4.49）。灯带紧贴屏幕内边缘，圆角跟随屏幕曲率；覆盖层不拦截任何触控。
 
-## 行为（0.4.48 定版）
+## 行为（0.4.49 定版）
 
 | 场景 | 显示 | 灯效 |
 | --- | --- | --- |
@@ -30,8 +30,9 @@
 | --- | --- | --- |
 | 启用跑马灯 | `BMEnabled` | 开 / 关（总开关） |
 | 来消息显示 Siri 跑马灯 | `BMNotifyFlash` | 开 / 关 |
+| Siri 光带宽度 | `BMSiriWidth` | 12 – 48 pt，默认 24（贴边向内淡出的范围） |
 | 消息停留时长 | `BMNotifySeconds` | 1 – 15 秒，默认 8 |
-| 灯带宽度 | `BMWidth` | 1 – 12 pt（自适应按屏宽换算） |
+| 追光流星宽度 | `BMWidth` | 1 – 12 pt（自适应按屏宽换算） |
 | 光晕 | `BMGlow` | 0.0 – 1.0 |
 | 亮度 | `BMBrightness` | 0.2 – 1.0 |
 | 速度 | `BMSpeed` | 0.0（慢）– 1.0（快），同时影响追光速度与渐变换色速度 |
@@ -43,7 +44,7 @@
 | 夜间熄灭 | `BMNightEnabled` / `BMNightStart` / `BMNightEnd` | 开关 + 起止小时（支持跨零点） |
 | 低电量闪红 | `BMLowPowerFlash` | 开 / 关（≤20%，来消息流光期间不覆盖） |
 | 灵动岛环 | `BMIslandEnabled` + 大小 / 左右 / 上下微调 | 仅灵动岛机型竖屏生效，显示规则与主灯带一致 |
-| 测试按钮 | — | 发 Darwin 通知，立刻验证“切 Siri 跑马灯 → 倒计时恢复” |
+| 测试按钮 | — | 无弹窗，发 Darwin 通知后立刻显示“切 Siri 跑马灯 → 倒计时恢复” |
 | 写入调试日志 | `BMEnableLog` | 开 / 关，默认开；关闭后完全不写 `debug.log` |
 
 已移除无效旧设置项：灯光模式（`BMMode`）、单色（`BMColor` / RGB 自定义）、彩虹渐变（`BMGradRainbow` / 起止色）、流水配色（`BMFlowScheme`）、通知颜色（`BMNotifyColor`）、常态显示（`BMTrigger`）、显示范围（`BMScope`）、全屏隐藏（`BMFullscreenHide`）、状态暂停滚动（`BMPauseOnState`）。
@@ -53,6 +54,7 @@
 ## 日志与构建
 
 - SpringBoard 侧日志：`/var/mobile/Library/BorderMarquee/debug.log`（roothide 设备读 `/rootfs/var/mobile/Library/BorderMarquee/debug.log`）；首行带 `#BM 版本号`，升级新版本首次启动时自动清空上一版本旧日志；设置页「诊断 → 写入调试日志」可关闭。
+- 0.4.49：测试按钮去掉弹窗直接出灯效；测试按钮上方滑条改为「Siri 光带宽度」（`BMSiriWidth` 12–48pt，隐藏时只记脏、显示时再生 SDF，不拖累滑块拖动）；跨进程偏好变更后重启 NSUserDefaults 缓存（修复改值不生效/旧值滞留）；停留秒数滑条移到测试按钮下方。
 - 0.4.48 优化：叠加窗口 / 灯带 / 岛环常驻复用（隐藏只停动画 + `hidden`，不再每次回主屏、锁屏、来消息都销毁重建视图、路径与 SDF 遮罩）；回主屏复核不再被残留前台事件取消或重置；设置页移除原「关于」分组（本版更新内容、恢复默认设置、微信赞助码、QQ 群、添加作者源）。
 - 注入目标：仅 SpringBoard（`com.apple.springboard`）。系统：iOS 15.0 – 17.3.1。
 - CI：仓库根 `.github/workflows/build-bordermarquee.yml` 构建 roothide 包（`bordermarquee/` 子目录，Theos + Xcode 原生 arm64 + arm64e 切片），产物上传 GitHub Actions artifact。
