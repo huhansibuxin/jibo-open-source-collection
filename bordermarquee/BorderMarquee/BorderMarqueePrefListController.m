@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.39";
+static NSString *const kBMCURRENTVersion = @"0.4.40";
 static BOOL bmChangelogPresented = NO;
 static BOOL BMPostPrefsChanged(void);
 
@@ -313,7 +313,7 @@ static BOOL BMPostPrefsChanged(void);
         if (secondsV <= 0) secondsV = 8;
         BOOL notifyOn = [defs objectForKey:@"BMNotifyFlash"] ? [defs boolForKey:@"BMNotifyFlash"] : YES;
         NSString *summary = notifyOn
-            ? [NSString stringWithFormat:@"七彩追光流星 · 灯带宽 %.0f pt · 来消息切 Siri 流光 %ld 秒", width, (long)secondsV]
+            ? [NSString stringWithFormat:@"七彩追光流星 · 灯带宽 %.0f pt · 来消息切 Siri 跑马灯 %ld 秒", width, (long)secondsV]
             : [NSString stringWithFormat:@"七彩追光流星 · 灯带宽 %.0f pt · 来消息不变效", width];
         UILabel *detail = [[UILabel alloc] initWithFrame:CGRectMake(30.0, 140.0,
                                                                    card.bounds.size.width - 48.0, 18.0)];
@@ -338,7 +338,12 @@ static BOOL BMPostPrefsChanged(void);
 #pragma mark - 更新内容
 
 - (void)showChangelog {
-    NSString *text =
+        NSString *text =
+        @"0.4.40\n"
+        @"· 来消息灯效改为 Siri 跑马灯：底圈整圈柔光铺底 + 三段亮弧（30% / 22% / 15% 周长）沿边框跑动，主弧顺时针、副弧逆时针对向交汇\n"
+        @"· 色板换成开源复刻 Apple Intelligence 边缘光的 7 色池（紫 / 蓝紫 / 浅蓝 / 粉 / 珊瑚 / 琥珀 / 亮紫），弧内由圆锥渐变展开色相\n"
+        @"· 每段亮弧独立弧长、速度（3.2 / 4.4 / 2.3 秒一圈）与色相，随机起始相位，叠加亮度 + 线宽呼吸与爆发包络\n"
+        @"· 修复来消息灯效挡住触摸：叠加窗口新增 `_ignoresHitTest` 返回 YES（窗口服务层跳过命中），触摸可穿透到下方 App\n\n"
         @"0.4.39\n"
         @"· Siri 边缘流光重做：4 色池（紫粉 / 玫红 / 橙琥珀 / 青蓝）+ 低饱和过渡，取代等距彩虹\n"
         @"· 新增呼吸感：亮度与灯带线宽同周期呼吸（线宽滞后，先亮后胀），叠 1.7 倍频小起伏\n"
@@ -616,7 +621,7 @@ static BOOL BMPostTestNotify(void) {
 
 - (void)testNotify {
     BOOL ok = BMPostTestNotify();
-    NSString *msg = ok ? @"已发出测试信号，回到桌面 / 锁屏或留在任意 App，边框应立刻从「七彩追光流星」切为「Siri 边缘流光」，停留设定秒数后自动恢复。"
+    NSString *msg = ok ? @"已发出测试信号，回到桌面 / 锁屏或留在任意 App，边框应立刻从「七彩追光流星」切为「Siri 跑马灯」，停留设定秒数后自动恢复。"
                        : @"测试通道不可用，请直接发一条微信消息验证。";
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"通知灯效测试"
                                                               message:msg

@@ -13,9 +13,9 @@
 // 行为（固定双灯效 + 事件驱动，去掉全部轮询 / 视图树扫描）：
 //   - 主屏 / 锁屏：常显「七彩追光流星」（模式 12，单珠追逐 + 七色循环，每次启动随机起跑位置）
 //   - 进入前台 App：隐藏（含分屏 / 浮窗：只要还有前台 App 场景就不算回主屏）
-//   - 任意界面（主屏 / 锁屏 / App 内）来消息：切为「Siri 边缘流光」（模式 11，
-//     4 色池同心极光：旋转 + 椭圆漂移 + 亮度/线宽双通道呼吸 + 触发爆发包络），
-//     停留 BMNotifySeconds（默认 8 秒）后恢复：主屏/锁屏回到追光流星，App 内隐藏
+//   - 任意界面（主屏 / 锁屏 / App 内）来消息：切为「Siri 跑马灯」（模式 11，
+//     底圈柔光 + 多段亮弧沿边框跑动：dash 相位滚动 + 圆锥换色 + 亮度/线宽双通道呼吸
+//     + 触发爆发包络），停留 BMNotifySeconds（默认 8 秒）后恢复：主屏/锁屏回到追光流星，App 内隐藏
 //   - 多条消息在计时内再次到达：重新计时
 //   - 全部状态由精确事件驱动：
 //       通知      → BBServer _addBulletin:
@@ -28,7 +28,8 @@
 //     事件只作触发信号；分屏关闭回到原 App、切换 App 的过渡态都不会误判回主屏
 //
 // 约束：
-//   - 独立安全叠加窗口（level 10000），hitTest 恒返回 nil，绝不拦截触控
+//   - 独立安全叠加窗口（level 10000）：`_ignoresHitTest` 返回 YES（窗口服务层直接跳过命中，
+//     跨进程触摸照常落到下方 App），同时 hitTest 返回 nil、pointInside 返回 NO，绝不拦截触控
 //   - 主屏 / 锁屏 / 前台 App 之上都能显示；渲染走 CAAnimation（渲染服务驱动）
 //   - SpringBoard 侧 dylib 不使用 block、不使用静态 CFString 字面量：
 //     选择器 sel_registerName，字符串运行时构造，定时器 target/selector
@@ -123,32 +124,20 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return palette;
 }
 
-/// iOS 18 Siri 边缘流光调色板（0.4.39 重做）：
-/// 4 个高饱和色池（紫粉 / 玫红 / 橙琥珀 / 青蓝），池间用低饱和暗色带过渡，
-/// 避免等距全彩虹那种廉价感。12 个停靠点等分一圈。
+/// iOS 18 Siri 跑马灯调色板（0.4.40）：对齐开源复刻 Apple Intelligence 边缘光的 7 色池
+/// （紫 → 蓝紫 → 浅蓝 → 粉 → 珊瑚 → 琥珀 → 亮紫闭合成环），相邻色平滑过渡；
+/// 同一色板同时喂给「底圈柔光」与多段「亮弧」，弧内再由圆锥渐变展开色相。
 static NSArray<UIColor *> *BMSiriPalette(void) {
     static NSArray<UIColor *> *palette = nil;
     if (palette == nil) {
         palette = @[
-            // 紫粉池
-            [UIColor colorWithRed:0.58 green:0.34 blue:1.00 alpha:1.0],
-            [UIColor colorWithRed:0.76 green:0.30 blue:0.98 alpha:1.0],
-            [UIColor colorWithRed:1.00 green:0.30 blue:0.72 alpha:1.0],
-            // 玫红池
-            [UIColor colorWithRed:1.00 green:0.20 blue:0.46 alpha:1.0],
-            // 低饱和过渡
-            [UIColor colorWithRed:0.50 green:0.27 blue:0.40 alpha:1.0],
-            // 橙琥珀池
-            [UIColor colorWithRed:1.00 green:0.46 blue:0.18 alpha:1.0],
-            [UIColor colorWithRed:1.00 green:0.72 blue:0.24 alpha:1.0],
-            // 低饱和过渡
-            [UIColor colorWithRed:0.46 green:0.38 blue:0.31 alpha:1.0],
-            // 青蓝池
-            [UIColor colorWithRed:0.22 green:0.82 blue:0.82 alpha:1.0],
-            [UIColor colorWithRed:0.24 green:0.66 blue:1.00 alpha:1.0],
-            [UIColor colorWithRed:0.30 green:0.44 blue:1.00 alpha:1.0],
-            // 低饱和过渡
-            [UIColor colorWithRed:0.28 green:0.29 blue:0.52 alpha:1.0]
+            [UIColor colorWithRed:188.0 / 255.0 green:130.0 / 255.0 blue:243.0 / 255.0 alpha:1.0], // #BC82F3
+            [UIColor colorWithRed:170.0 / 255.0 green:110.0 / 255.0 blue:238.0 / 255.0 alpha:1.0], // #AA6EEE
+            [UIColor colorWithRed:141.0 / 255.0 green:159.0 / 255.0 blue:255.0 / 255.0 alpha:1.0], // #8D9FFF
+            [UIColor colorWithRed:245.0 / 255.0 green:185.0 / 255.0 blue:234.0 / 255.0 alpha:1.0], // #F5B9EA
+            [UIColor colorWithRed:255.0 / 255.0 green:103.0 / 255.0 blue:120.0 / 255.0 alpha:1.0], // #FF6778
+            [UIColor colorWithRed:255.0 / 255.0 green:186.0 / 255.0 blue:113.0 / 255.0 alpha:1.0], // #FFBA71
+            [UIColor colorWithRed:198.0 / 255.0 green:134.0 / 255.0 blue:255.0 / 255.0 alpha:1.0]  // #C686FF
         ];
     }
     return palette;
@@ -197,13 +186,33 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     return vals;
 }
 
+/// Siri 跑马灯 4 圈共用几何参数：{0} = 底圈柔光（整圈连续），{1..3} = 三段亮弧（dash 沿边框跑动）
+static const NSUInteger kBMSiriRingCount = 4;
+static const NSUInteger kBMSiriStrokeCount[4] = { 5, 4, 4, 4 };
+static const CGFloat kBMSiriBaseWidths[4][5] = {
+    { 46.0, 32.0, 20.0, 10.0, 4.2 },   // 底圈：大范围柔光 → 内圈亮芯
+    { 34.0, 20.0, 10.0, 4.0 },         // 亮弧 A：主灯带（最粗最亮）
+    { 28.0, 16.0, 8.0, 3.2 },          // 亮弧 B
+    { 24.0, 13.0, 6.0, 2.6 }           // 亮弧 C：细快
+};
+static const CGFloat kBMSiriBaseAlphas[4][5] = {
+    { 0.09, 0.12, 0.18, 0.34, 0.72 },
+    { 0.18, 0.26, 0.55, 1.00 },
+    { 0.16, 0.24, 0.52, 1.00 },
+    { 0.15, 0.22, 0.50, 1.00 }
+};
+static const NSUInteger kBMSiriPaletteOffsets[4] = { 0, 2, 4, 6 };
+static const BOOL kBMSiriReverses[4] = { NO, NO, YES, NO };
+/// 亮弧占整圈周长比例（0 = 整圈连续，不跑动）
+static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.30, 0.22, 0.15 };
+
 #pragma mark - 边框灯条视图
 
 @interface BMBorderView : UIView
 
 /// 低电量强制红色闪烁（管理器下发，优先级高于外观配置）
 @property (nonatomic, assign) BOOL forceFlash;
-/// 当前是否处于来消息灯效态（YES = 模式 11 Siri 流光，NO = 模式 12 追光流星）
+/// 当前是否处于来消息灯效态（YES = 模式 11 Siri 跑马灯，NO = 模式 12 追光流星）
 @property (nonatomic, assign) BOOL notifyActive;
 
 /// 是否启用「刘海屏灯带绕行」：灯带在刘海处下凹绕着刘海走，仅刘海机型竖屏生效
@@ -223,7 +232,7 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     // 已生效配置快照（用于判断是否需要重载，不参与渲染）
     CGFloat _cachedWidth;
     CGFloat _cachedSpeed;
-    NSInteger _cachedMode;       // 11 = Siri 边缘流光 / 12 = 七彩追光流星
+    NSInteger _cachedMode;       // 11 = Siri 跑马灯 / 12 = 七彩追光流星
     NSInteger _cachedDirection;
     CGFloat _cachedGlow;
     BOOL _cachedForceFlash;
@@ -233,14 +242,13 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     BOOL _cachedNotchWrap;
     CGFloat _cachedNotchRatio;
 
-    // iOS 18 Siri 边缘流光（来消息灯效）：三圈同心极光，每圈 = 固定环形遮罩 + 独立旋转圆锥渐变
+    // iOS 18 Siri 跑马灯（来消息灯效）：
+    //   _siriRings[0] = 底圈柔光（整圈连续渐变，慢转 + 呼吸）
+    //   _siriRings[1..3] = 三段亮弧（遮罩 dash 沿边框跑动，不同长度 / 速度 / 方向 / 色相）
+    //   每圈 = 固定环形遮罩（多档线宽叠加成柔和光晕） + 独立圆锥渐变层
     CALayer *_siriRoot;
-    CALayer *_siriRingSoft;
-    CALayer *_siriRingMid;
-    CALayer *_siriRingCore;
-    CAGradientLayer *_siriGradSoft;
-    CAGradientLayer *_siriGradMid;
-    CAGradientLayer *_siriGradCore;
+    NSArray<CALayer *> *_siriRings;
+    NSArray<CAGradientLayer *> *_siriGrads;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -574,7 +582,7 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     }
 
     if (_cachedMode == 11) {
-        // 来消息灯效：iOS 18 Siri 风格边缘流光（独立多层，不占描边层）
+        // 来消息灯效：Siri 跑马灯（底圈柔光 + 三段亮弧，独立多层，不占描边层）
         [self applySiriGlow];
         return;
     }
@@ -589,9 +597,9 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     _strokeLayer.shadowRadius = _cachedWidth * 2.2;
 }
 
-#pragma mark - iOS 18 Siri 边缘流光（通知灯效，模式 11）
+#pragma mark - iOS 18 Siri 跑马灯（通知灯效，模式 11）
 
-/// 单圈极光：固定环形遮罩（多档线宽同心叠加模拟柔和渐隐）+ 独立圆锥渐变（4 色池循环）
+/// 单圈：固定环形遮罩（多档线宽同心叠加模拟柔和渐隐）+ 独立圆锥渐变（7 色池循环）
 - (CALayer *)siriRingWithWidths:(const CGFloat *)widths
                          alphas:(const CGFloat *)alphas
                           count:(NSUInteger)count
@@ -637,27 +645,25 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     _siriRoot.hidden = YES;
     [self.layer addSublayer:_siriRoot];
 
-    // 外圈：大范围柔光（越往外越淡，模拟高斯渐隐）
-    static const CGFloat wSoft[] = { 18.0, 26.0, 36.0, 48.0, 64.0 };
-    static const CGFloat aSoft[] = { 0.24, 0.18, 0.13, 0.085, 0.050 };
-    // 中圈：流动色带
-    static const CGFloat wMid[] = { 8.0, 13.0, 20.0 };
-    static const CGFloat aMid[] = { 0.42, 0.28, 0.16 };
-    // 内圈：亮芯贴着屏幕边缘
-    static const CGFloat wCore[] = { 2.6, 5.0 };
-    static const CGFloat aCore[] = { 1.00, 0.55 };
-
-    _siriRingSoft = [self siriRingWithWidths:wSoft alphas:aSoft count:5 paletteOffset:0 reverse:NO];
-    _siriRingMid  = [self siriRingWithWidths:wMid  alphas:aMid  count:3 paletteOffset:4 reverse:YES];
-    _siriRingCore = [self siriRingWithWidths:wCore alphas:aCore count:2 paletteOffset:8 reverse:NO];
-
-    [_siriRoot addSublayer:_siriRingSoft];
-    [_siriRoot addSublayer:_siriRingMid];
-    [_siriRoot addSublayer:_siriRingCore];
-
-    _siriGradSoft = (CAGradientLayer *)_siriRingSoft.sublayers.firstObject;
-    _siriGradMid  = (CAGradientLayer *)_siriRingMid.sublayers.firstObject;
-    _siriGradCore = (CAGradientLayer *)_siriRingCore.sublayers.firstObject;
+    NSMutableArray<CALayer *> *rings = [NSMutableArray arrayWithCapacity:kBMSiriRingCount];
+    NSMutableArray<CAGradientLayer *> *grads = [NSMutableArray arrayWithCapacity:kBMSiriRingCount];
+    for (NSUInteger i = 0; i < kBMSiriRingCount; i++) {
+        CALayer *ring = [self siriRingWithWidths:kBMSiriBaseWidths[i]
+                                         alphas:kBMSiriBaseAlphas[i]
+                                          count:kBMSiriStrokeCount[i]
+                                  paletteOffset:kBMSiriPaletteOffsets[i]
+                                        reverse:kBMSiriReverses[i]];
+        [rings addObject:ring];
+        [_siriRoot addSublayer:ring];
+        for (CALayer *sub in ring.sublayers) {
+            if ([sub isKindOfClass:[CAGradientLayer class]]) {
+                [grads addObject:(CAGradientLayer *)sub];
+                break;
+            }
+        }
+    }
+    _siriRings = [rings copy];
+    _siriGrads = [grads copy];
 
     [self syncSiriGeometry];
 }
@@ -688,6 +694,32 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     }
 }
 
+/// 亮弧 dash 长度跟随周长（底圈保持整圈连续）：亮弧 = dash + 剩余间隙，
+/// 相位每滚过 1 个周长正好无缝循环一圈。
+- (void)applySiriDashPatterns {
+    if (_siriRings.count == 0) return;
+    CGFloat perimeter = [self perimeter];
+    if (!isfinite(perimeter) || perimeter <= 1.0) return;
+    for (NSUInteger i = 0; i < _siriRings.count && i < kBMSiriRingCount; i++) {
+        CALayer *mask = _siriRings[i].mask;
+        CGFloat ratio = kBMSiriDashRatios[i];
+        for (NSUInteger k = 0; k < mask.sublayers.count && k < kBMSiriStrokeCount[i]; k++) {
+            CALayer *sub = mask.sublayers[k];
+            if (![sub isKindOfClass:[CAShapeLayer class]]) continue;
+            CAShapeLayer *stroke = (CAShapeLayer *)sub;
+            if (ratio <= 0.0) {
+                stroke.lineDashPattern = nil;
+                continue;
+            }
+            CGFloat dash = perimeter * ratio;
+            if (dash < 8.0) dash = 8.0;
+            CGFloat gap = perimeter - dash;
+            if (gap < 1.0) gap = 1.0;
+            stroke.lineDashPattern = @[ @(dash), @(gap) ];
+        }
+    }
+}
+
 /// 几何跟随宿主（旋转 / 分屏改尺寸时自动重排），路径复用主灯带 _maskLayer.path
 - (void)syncSiriGeometry {
     if (_siriRoot == nil) return;
@@ -702,12 +734,15 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     if (!isfinite(wscale) || wscale < 0.12) wscale = 0.12;
     if (wscale > 1.0) wscale = 1.0;
 
-    static const CGFloat wSoft[] = { 18.0, 26.0, 36.0, 48.0, 64.0 };
-    static const CGFloat wMid[] = { 8.0, 13.0, 20.0 };
-    static const CGFloat wCore[] = { 2.6, 5.0 };
-    [self applySiriGeometryToRing:_siriRingSoft baseWidths:wSoft count:5 scale:wscale frame:b gradFrame:gradFrame];
-    [self applySiriGeometryToRing:_siriRingMid  baseWidths:wMid  count:3 scale:wscale frame:b gradFrame:gradFrame];
-    [self applySiriGeometryToRing:_siriRingCore baseWidths:wCore count:2 scale:wscale frame:b gradFrame:gradFrame];
+    for (NSUInteger i = 0; i < _siriRings.count && i < kBMSiriRingCount; i++) {
+        [self applySiriGeometryToRing:_siriRings[i]
+                           baseWidths:kBMSiriBaseWidths[i]
+                                count:kBMSiriStrokeCount[i]
+                                scale:wscale
+                                frame:b
+                            gradFrame:gradFrame];
+    }
+    [self applySiriDashPatterns];
 }
 
 - (void)applySiriGlow {
@@ -717,33 +752,33 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     _siriRoot.hidden = NO;
 }
 
-/// 清掉三圈遮罩子层上的线宽呼吸动画（挂在 mask 的 CAShapeLayer 上，要逐层清）
-- (void)removeSiriMaskAnimations {
-    if (_siriRoot == nil) return;
-    for (CALayer *ring in @[ _siriRingSoft, _siriRingMid, _siriRingCore ]) {
-        if (![ring isKindOfClass:[CALayer class]]) continue;
-        for (CALayer *s in ring.mask.sublayers) [s removeAllAnimations];
+/// 清掉全部 Siri 圈上的动画：容器 / 每圈 / 遮罩子层 / 圆锥渐变逐层清
+/// （mask 是挂在 ring.mask 的独立图层树，子层动画不会随 ring removeAllAnimations 一起停）
+- (void)removeAllSiriAnimations {
+    [_siriRoot removeAllAnimations];
+    for (NSUInteger i = 0; i < _siriRings.count; i++) {
+        CALayer *ring = _siriRings[i];
+        [ring removeAllAnimations];
+        CALayer *mask = ring.mask;
+        [mask removeAllAnimations];
+        for (CALayer *s in mask.sublayers) [s removeAllAnimations];
+        for (CALayer *sub in ring.sublayers) [sub removeAllAnimations];
+        if (i < _siriGrads.count) [_siriGrads[i] removeAllAnimations];
     }
 }
 
 - (void)hideSiriGlow {
     if (_siriRoot == nil) return;
+    [self removeAllSiriAnimations];
     _siriRoot.hidden = YES;
-    [_siriRoot removeAllAnimations];
-    [_siriRingSoft removeAllAnimations];
-    [_siriRingMid removeAllAnimations];
-    [_siriRingCore removeAllAnimations];
-    [_siriGradSoft removeAllAnimations];
-    [_siriGradMid removeAllAnimations];
-    [_siriGradCore removeAllAnimations];
-    [self removeSiriMaskAnimations];
 }
 
-/// 单圈极光动画：
+/// 单圈动画：
 ///   1) 圆锥渐变整体旋转 → 色相绕屏流动
 ///   2) 渐变层椭圆游走 → 光心漂移，色块分布不规则（液态感）
 ///   3) 透明度关键帧呼吸（非正弦：吸气陡、呼气缓，叠 1.7 倍频小起伏）
 ///   4) 遮罩线宽同周期脉动，相位滞后 lagSec → 先亮后胀、先暗后收，形成呼吸感
+///   5) lapDuration > 0：遮罩 dash 相位沿边框匀速滚动 → 亮弧跑马灯（随机起始相位，不同弧长/速度/方向）
 - (void)animateSiriRing:(CALayer *)ring
                gradient:(CAGradientLayer *)grad
            spinDuration:(CGFloat)spinDuration
@@ -753,11 +788,13 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
               breathMin:(CGFloat)breathMin
                widthLag:(CGFloat)lagSec
          widthMinFactor:(CGFloat)wMin
-         widthMaxFactor:(CGFloat)wMax {
+         widthMaxFactor:(CGFloat)wMax
+            lapDuration:(CGFloat)lapDuration {
     if (grad == nil || ring == nil || period <= 0.0) return;
     [grad removeAllAnimations];
     [ring removeAllAnimations];
-    for (CALayer *s in ring.mask.sublayers) [s removeAllAnimations];
+    CALayer *ringMask = ring.mask;
+    for (CALayer *s in ringMask.sublayers) [s removeAllAnimations];
 
     // 1) 色相绕屏流动
     CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:BMStr("transform.rotation.z")];
@@ -806,7 +843,7 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
     // 4) 线宽呼吸：与亮度同周期、相位滞后 lagSec；各档线宽按基准等比缩放
     CGFloat lagPhase = lagSec / period;
     NSArray<NSNumber *> *widthVals = BMSiriBreathValues(wMin, wMax, kSamples, lagPhase, 0.04);
-    for (CALayer *sub in ring.mask.sublayers) {
+    for (CALayer *sub in ringMask.sublayers) {
         if (![sub isKindOfClass:[CAShapeLayer class]]) continue;
         CAShapeLayer *stroke = (CAShapeLayer *)sub;
         CGFloat baseLW = stroke.lineWidth;
@@ -821,6 +858,28 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
         line.calculationMode = kCAAnimationLinear;
         line.removedOnCompletion = NO;
         [stroke addAnimation:line forKey:BMStr("siriLineBreath")];
+    }
+
+    // 5) 亮弧跑动：dash 相位匀速滚过整圈周长；每段弧随机起始相位，多段不同速不对齐
+    if (lapDuration > 0.0) {
+        CGFloat perimeter = [self perimeter];
+        if (isfinite(perimeter) && perimeter > 1.0) {
+            CGFloat start = ((CGFloat)arc4random_uniform(10000) / 10000.0) * perimeter;
+            CGFloat delta = clockwise ? perimeter : -perimeter;
+            for (CALayer *sub in ringMask.sublayers) {
+                if (![sub isKindOfClass:[CAShapeLayer class]]) continue;
+                CAShapeLayer *stroke = (CAShapeLayer *)sub;
+                if (stroke.lineDashPattern.count < 2) continue;
+                CABasicAnimation *dash = [CABasicAnimation animationWithKeyPath:BMStr("lineDashPhase")];
+                dash.fromValue = @(start);
+                dash.toValue = @(start + delta);
+                dash.duration = lapDuration;
+                dash.repeatCount = HUGE_VALF;
+                dash.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+                dash.removedOnCompletion = NO;
+                [stroke addAnimation:dash forKey:BMStr("siriDashScroll")];
+            }
+        }
     }
 }
 
@@ -850,21 +909,33 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
 
 - (void)startSiriAnimations {
     if (_siriRoot == nil || _siriRoot.hidden) return;
-    // 外圈柔光：慢呼吸 + 宽幅线宽脉动
-    [self animateSiriRing:_siriRingSoft gradient:_siriGradSoft
-             spinDuration:17.0 clockwise:YES wobble:0.050
-             breathPeriod:4.2 breathMin:0.55
-                 widthLag:0.22 widthMinFactor:0.90 widthMaxFactor:1.12];
-    // 中圈流动色带：反向旋转、呼吸起伏更明显
-    [self animateSiriRing:_siriRingMid gradient:_siriGradMid
-             spinDuration:11.0 clockwise:NO wobble:0.085
-             breathPeriod:3.4 breathMin:0.60
-                 widthLag:0.16 widthMinFactor:0.88 widthMaxFactor:1.14];
-    // 内圈亮芯：呼吸更快、厚度脉动最大
-    [self animateSiriRing:_siriRingCore gradient:_siriGradCore
-             spinDuration:7.5 clockwise:YES wobble:0.040
-             breathPeriod:2.6 breathMin:0.78
-                 widthLag:0.12 widthMinFactor:0.92 widthMaxFactor:1.16];
+    if (_siriRings.count < kBMSiriRingCount || _siriGrads.count < kBMSiriRingCount) return;
+    [self applySiriDashPatterns];
+
+    // 底圈柔光：整圈连续渐变，慢转 + 柔和呼吸（铺底，避免只有几段亮弧时边框空档太硬）
+    [self animateSiriRing:_siriRings[0] gradient:_siriGrads[0]
+             spinDuration:19.0 clockwise:YES wobble:0.045
+             breathPeriod:4.0 breathMin:0.56
+                 widthLag:0.20 widthMinFactor:0.94 widthMaxFactor:1.08
+              lapDuration:0.0];
+    // 亮弧 A：主灯带，占 30% 周长，顺时针 3.2s 一圈
+    [self animateSiriRing:_siriRings[1] gradient:_siriGrads[1]
+             spinDuration:10.0 clockwise:YES wobble:0.035
+             breathPeriod:2.4 breathMin:0.62
+                 widthLag:0.10 widthMinFactor:0.88 widthMaxFactor:1.14
+              lapDuration:3.2];
+    // 亮弧 B：占 22%，逆时针 4.4s 一圈，与主弧对向交汇
+    [self animateSiriRing:_siriRings[2] gradient:_siriGrads[2]
+             spinDuration:13.0 clockwise:NO wobble:0.055
+             breathPeriod:2.9 breathMin:0.58
+                 widthLag:0.12 widthMinFactor:0.86 widthMaxFactor:1.16
+              lapDuration:4.4];
+    // 亮弧 C：细快弧，占 15%，顺时针 2.3s 一圈
+    [self animateSiriRing:_siriRings[3] gradient:_siriGrads[3]
+             spinDuration:8.0 clockwise:YES wobble:0.030
+             breathPeriod:1.9 breathMin:0.66
+                 widthLag:0.08 widthMinFactor:0.90 widthMaxFactor:1.12
+              lapDuration:2.3];
     [self playSiriPop];
 }
 
@@ -883,17 +954,10 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
 - (void)restartAnimations {
     [_maskLayer removeAllAnimations];
     [_strokeLayer removeAllAnimations];
-    [_siriRoot removeAllAnimations];
-    [_siriRingSoft removeAllAnimations];
-    [_siriRingMid removeAllAnimations];
-    [_siriRingCore removeAllAnimations];
-    [_siriGradSoft removeAllAnimations];
-    [_siriGradMid removeAllAnimations];
-    [_siriGradCore removeAllAnimations];
-    [self removeSiriMaskAnimations];
+    [self removeAllSiriAnimations];
 
     if (_cachedMode == 11 && !_cachedForceFlash) {
-        // 来消息灯效：Siri 边缘流光（独立多层动画，不走描边虚线与换色）
+        // 来消息灯效：Siri 跑马灯（底圈柔光 + 三段亮弧独立动画，不走描边虚线与换色）
         _strokeLayer.lineDashPattern = nil;
         if (_siriRoot != nil && !_siriRoot.hidden) [self startSiriAnimations];
         return;
@@ -955,14 +1019,7 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
 - (void)pauseAnimations {
     [_maskLayer removeAllAnimations];
     [_strokeLayer removeAllAnimations];
-    [_siriRoot removeAllAnimations];
-    [_siriRingSoft removeAllAnimations];
-    [_siriRingMid removeAllAnimations];
-    [_siriRingCore removeAllAnimations];
-    [_siriGradSoft removeAllAnimations];
-    [_siriGradMid removeAllAnimations];
-    [_siriGradCore removeAllAnimations];
-    [self removeSiriMaskAnimations];
+    [self removeAllSiriAnimations];
 }
 
 @end
@@ -1026,12 +1083,25 @@ static NSArray<NSNumber *> *BMSiriBreathValues(CGFloat minV, CGFloat maxV,
 
 // ============================================================================
 // 叠加窗口：独立高阶层级（level 10000），主屏 / 锁屏 / 前台 App 之上都能显示
-// 全程不接收触控（hitTest 恒返回 nil），不拦截系统与 App 触摸
+// 触摸穿透（三保险，任何一层都不接触摸）：
+//   1) `_ignoresHitTest` 返回 YES：UIKit / 窗口服务在派发前直接跳过本窗口 ——
+//      这是跨进程穿透的关键（SpringBoard 顶层窗若只靠 hitTest 返回 nil，事件会在这里丢失，
+//      到不了下方前台 App 的窗口，表现为来通知灯效时整个屏幕点不动）
+//   2) hitTest 恒返回 nil、pointInside 恒返回 NO
+//   3) window / rootVC.view / 内容视图全部 userInteractionEnabled = NO
 // ============================================================================
 @interface BMOverlayWindow : UIWindow
 @end
 
 @implementation BMOverlayWindow
+
++ (BOOL)_isSystemWindow {
+    return YES;
+}
+
+- (BOOL)_ignoresHitTest {
+    return YES;
+}
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     return nil;
@@ -1466,6 +1536,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     UIViewController *vc = [[UIViewController alloc] init];
     vc.view.backgroundColor = [UIColor clearColor];
     vc.view.frame = w.bounds;
+    vc.view.userInteractionEnabled = NO;
     vc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     w.rootViewController = vc;
     w.hidden = YES;
@@ -1534,7 +1605,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     return f;
 }
 
-/// 岛环挂载：显示规则与主灯带一致（主屏/锁屏常显，App 内隐藏，来消息跟着切七彩渐变）
+/// 岛环挂载：显示规则与主灯带一致（主屏/锁屏常显，App 内隐藏，来消息跟着切 Siri 跑马灯）
 - (void)syncIslandOverlay:(BOOL)show win:(BMOverlayWindow *)win {
     UIView *host = win.rootViewController.view ?: (UIView *)win;
     if (!show || !win || !host) {

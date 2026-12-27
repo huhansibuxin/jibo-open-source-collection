@@ -1,9 +1,9 @@
 Package: com.jiboteng.bordermarquee
 Name: 季伯灯
-Version: 0.4.39-test
+Version: 0.4.40-test
 Architecture: arm64
 Section: Tweaks
 Depends: mobilesubstrate, preferenceloader, firmware (>= 15.0), firmware (<< 17.3.2)
 Maintainer: 季伯腾
 Icon: https://xiaohuoche1.github.io/jibo-repo/bordermarquee-icon.png
-Description: 屏幕四边 LED 跑马灯，灯带贴合屏幕真实圆角。主屏与锁屏常显「七彩追光流星」，进入 App 自动隐藏；任意界面（主屏 / 锁屏 / App 内）来消息时切换为 iOS 18 Siri 风格边缘流光（多圈极光晕边 + 流动 + 呼吸），停留设定时长（默认 8 秒）后自动恢复；支持多条消息重新计时。全部状态由通知、锁屏、前台 App 等精确事件驱动，无定时轮询；前台判定以系统真实前台场景为准，分屏 / 浮窗退出不会误判回主屏。可调亮度、光晕、灯带宽度、速度与方向、圆角、刘海绕行与灵动岛环、夜间熄灭、低电量红闪；设置页带实时预览与通知灯效测试。适配 iOS 15.0–17.3.1，roothide 隐根包。
+Description: 屏幕四边 LED 跑马灯，灯带贴合屏幕真实圆角。主屏与锁屏常显「七彩追光流星」，进入 App 自动隐藏；任意界面（主屏 / 锁屏 / App 内）来消息时切换为「Siri 跑马灯」（底圈整圈柔光 + 三段亮弧沿边框追逐，7 色渐变），停留设定时长（默认 8 秒）后自动恢复；支持多条消息重新计时。全部状态由通知、锁屏、前台 App 等精确事件驱动，无定时轮询；前台判定以系统真实前台场景为准，分屏 / 浮窗退出不会误判回主屏；叠加窗口不拦截任何触摸（触摸穿透到下方 App）。可调亮度、光晕、灯带宽度、速度与方向、圆角、刘海绕行与灵动岛环、夜间熄灭、低电量红闪；设置页带实时预览与通知灯效测试。适配 iOS 15.0–17.3.1，roothide 隐根包。
