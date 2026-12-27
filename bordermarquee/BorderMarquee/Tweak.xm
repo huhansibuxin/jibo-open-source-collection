@@ -646,14 +646,9 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
         stroke.lineCap = kCALineCapRound;
         stroke.lineJoin = kCALineJoinRound;
         stroke.path = _maskLayer.path;
-        if (i == 0) {
-            // 最外档加白晕：把光带外缘再散开一层，消除边线生硬感
-            stroke.shadowColor = [UIColor whiteColor].CGColor;
-            stroke.shadowOpacity = 0.26;
-            stroke.shadowOffset = CGSizeZero;
-            stroke.shadowRadius = widths[0] * 0.20;
-            stroke.shadowPath = _maskLayer.path;
-        }
+        // 注意：不可给遮罩内的 stroke 设置 shadow/shadowPath——
+        // _maskLayer.path 是整块屏幕边框的填充路径，shadowPath 会按「填充区域」投影，
+        // 等于把整屏内部都铺上阴影 alpha，导致 conic 渐变整屏显示（全屏彩雾蒙层）。
         [mask addSublayer:stroke];
     }
     ring.mask = mask;
@@ -721,10 +716,6 @@ static const CGFloat kBMSiriDashRatios[4] = { 0.0, 0.38, 0.28, 0.20 };
             s.frame = b;
             s.lineWidth = baseWidths[i] * scale;
             s.path = _maskLayer.path;
-            if (i == 0) {
-                s.shadowPath = _maskLayer.path;
-                s.shadowRadius = baseWidths[0] * scale * 0.20;
-            }
         }
     }
     for (CALayer *sub in ring.sublayers) {
