@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.38";
+static NSString *const kBMCURRENTVersion = @"0.4.39";
 static BOOL bmChangelogPresented = NO;
 static BOOL BMPostPrefsChanged(void);
 
@@ -339,6 +339,11 @@ static BOOL BMPostPrefsChanged(void);
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.39\n"
+        @"· Siri 边缘流光重做：4 色池（紫粉 / 玫红 / 橙琥珀 / 青蓝）+ 低饱和过渡，取代等距彩虹\n"
+        @"· 新增呼吸感：亮度与灯带线宽同周期呼吸（线宽滞后，先亮后胀），叠 1.7 倍频小起伏\n"
+        @"· 来消息瞬间加爆发包络：光晕整体放大 6% 后指数回落、透明度快速涨满\n"
+        @"· 清理旧模式死代码与失效设置键（呼吸 / 霓虹 / 流水 / 弹窗配色 / 缩放 / 进度环等）\n\n"
         @"0.4.38\n"
         @"· 七彩追光流星每次启动随机选择起跑位置，回主屏不再固定从左上角出发\n\n"
         @"0.4.37\n"
