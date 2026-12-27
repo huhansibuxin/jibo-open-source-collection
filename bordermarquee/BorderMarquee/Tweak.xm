@@ -239,19 +239,6 @@ static CGFloat BMTopSafeAreaIn(UIWindow *preferred) {
     return best;
 }
 
-/// 追光流星滚动换色用的 CGColor 数组（首尾闭合）：只建一次，restartAnimations 不再逐次分配
-static NSArray *BMRainbowCGColors(void) {
-    static NSArray *colors = nil;
-    if (colors == nil) {
-        NSArray<UIColor *> *rainbow = BMRainbowPalette();
-        NSMutableArray *arr = [NSMutableArray arrayWithCapacity:rainbow.count + 1];
-        for (UIColor *c in rainbow) [arr addObject:(id)c.CGColor];
-        [arr addObject:(id)rainbow[0].CGColor];
-        colors = [arr copy];
-    }
-    return colors;
-}
-
 /// 七彩追光流星颜色循环（红 / 橙 / 黄 / 绿 / 青 / 蓝 / 紫，闭合成环）
 static NSArray<UIColor *> *BMRainbowPalette(void) {
     static NSArray<UIColor *> *palette = nil;
@@ -268,6 +255,20 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     }
     return palette;
 }
+
+/// 追光流星滚动换色用的 CGColor 数组（首尾闭合）：只建一次，restartAnimations 不再逐次分配
+static NSArray *BMRainbowCGColors(void) {
+    static NSArray *colors = nil;
+    if (colors == nil) {
+        NSArray<UIColor *> *rainbow = BMRainbowPalette();
+        NSMutableArray *arr = [NSMutableArray arrayWithCapacity:rainbow.count + 1];
+        for (UIColor *c in rainbow) [arr addObject:(id)c.CGColor];
+        [arr addObject:(id)rainbow[0].CGColor];
+        colors = [arr copy];
+    }
+    return colors;
+}
+
 
 /// iOS 18 Siri 跑马灯调色板（0.4.41）：对齐 Apple Intelligence 边缘光实际主色，
 /// 从以紫为主扩为 12 色环：紫 → 蓝紫 → 亮蓝 → 青蓝 → 薄荷青 → 柠檬黄 → 琥珀橙 →
