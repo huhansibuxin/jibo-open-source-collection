@@ -39,12 +39,17 @@ extern const char *kBMEnableLog;
 @interface BMPrefs : NSObject
 
 + (NSUserDefaults *)defaults;
-/// 跨进程偏好变更后调用：丢弃旧缓存并重新从磁盘同步（否则 SpringBoard 侧读到旧值）
+/// 偏好变更时调用（Darwin 通知 / plist vnode 事件触发）：重新从磁盘同步一次并刷新内存快照；
+/// 平时所有读取都走内存快照，不再每次读偏好
 + (void)reloadDefaults;
+/// 以下读取均为内存快照（首次访问时装载一次，之后只在 reloadDefaults 时更新）
 + (BOOL)boolKey:(const char *)key default:(BOOL)def;
 + (NSInteger)intKey:(const char *)key default:(NSInteger)def;
 + (double)doubleKey:(const char *)key default:(double)def;
 
 @end
+
+/// 调试日志开关快照（供 BMDebugLog 高频调用使用，零偏好查询）
+FOUNDATION_EXPORT BOOL BMPrefsLogEnabled(void);
 
 NS_ASSUME_NONNULL_END

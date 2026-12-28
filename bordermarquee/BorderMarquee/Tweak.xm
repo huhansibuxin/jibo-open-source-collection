@@ -10,6 +10,8 @@
 #import <time.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <dlfcn.h>
+#include <dispatch/dispatch.h>
 #import "BMPrefs.h"
 
 // ============================================================================
@@ -92,7 +94,7 @@ static SEL BMSel(const char *s) {
 /// 调试日志：常驻 fd 直写（去掉每次 open/seek/close 与 NSLog 同步输出），单文件上限 1MB 自动截断。
 /// 开关 BMEnableLog 关闭时直接返回：不格式化、不建文件、不落盘。
 /// 文件首行写版本头 `#BM <版本>`；检测到版本变化（升级 / 重装新包）时清空上一个版本的旧日志。
-static const char *const kBMLogVersion = "0.4.53";
+static const char *const kBMLogVersion = "0.4.54";
 
 /// 常驻日志 fd：设置页关闭「写入调试日志」时由 BMCloseDebugLog 立即关闭，之后任何路径都不再写盘
 static int gBMLogFD = -1;
@@ -119,7 +121,7 @@ static ssize_t BMWriteAll(int fd, const void *buf, size_t len) {
 }
 
 static void BMDebugLog(NSString *fmt, ...) {
-    if (![BMPrefs boolKey:kBMEnableLog default:YES]) return;
+    if (!BMPrefsLogEnabled()) return;   // 读内存快照，不再每次查 NSUserDefaults
 
     va_list args;
     va_start(args, fmt);
@@ -1311,6 +1313,7 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
 - (void)onSceneForegroundUpdate:(NSArray *)info;
 - (void)onHomeAppeared;
 - (void)onPrefsChangedOnMain;
+- (void)applyPrefsReload;
 
 @end
 
@@ -1330,6 +1333,9 @@ static void BMSiriBandReleaseData(void *info, const void *data, size_t size) {
     NSInteger _fgVerifyZeros;         // 连续空集合复核次数：0.25s 二次确认，过滤 App 切换 / 锁屏过渡空窗
     CFAbsoluteTime _launchTime;      // BMManager 启动时刻（用于启动重放窗口）
     BOOL _bootReplayLogged;
+    BOOL _visForce;                  // 偏好变更 / 启动首次评估：强制走一遍可见性与配置同步
+    BOOL _lastEvalShow;              // 上次 evaluateVisibility 的最终 show 状态（幂等短路用）
+    BOOL _lastEvalNotify;
 }
 - (void)hideBorder;
 - (void)hideIsland;
@@ -1353,35 +1359,113 @@ static void BMPrefsNotifyCallback(CFNotificationCenterRef center, void *observer
 /// 分屏 / 浮窗时两个 App 同时在前台 → 2；只退出其中一个（回到另一个 App）→ 仍为 1；
 /// 真正回到主屏 / 锁屏 → 0。查询不可用返回 -1，调用方回退到事件推断。
 static NSInteger BMCountExternalForegroundAppScenes(void) {
-    NSInteger count = -1;
+    // 0.4.54：类与 IMP 只在首次成功解析后缓存一次；之后每次调用只做 3 次直接调用，
+    // 不再反复 NSClassFromString / respondsToSelector / methodForSelector
+    static Class sCoord = Nil;
+    static IMP sMainImp = NULL;
+    static IMP sFgImp = NULL;
+    static IMP sCntImp = NULL;
     @try {
-        Class coord = NSClassFromString(BMStr("SBSceneManagerCoordinator"));
-        SEL mainSel = BMSel("mainDisplaySceneManager");
-        if (coord == nil || ![coord respondsToSelector:mainSel]) return -1;
-        IMP mainImp = [coord methodForSelector:mainSel];
-        if (mainImp == NULL) return -1;
-        id (*mainFn)(id, SEL) = (id (*)(id, SEL))mainImp;
-        id mgr = mainFn((id)coord, mainSel);
+        if (sCntImp == NULL) {
+            Class coord = NSClassFromString(BMStr("SBSceneManagerCoordinator"));
+            SEL mainSel = BMSel("mainDisplaySceneManager");
+            if (coord == nil || ![coord respondsToSelector:mainSel]) return -1;
+            IMP mi = [coord methodForSelector:mainSel];
+            if (mi == NULL) return -1;
+            id mgr = ((id (*)(id, SEL))mi)((id)coord, mainSel);
+            if (mgr == nil) return -1;
+            SEL fgSel = BMSel("externalForegroundApplicationSceneHandles");
+            if (![mgr respondsToSelector:fgSel]) return -1;
+            IMP fi = [mgr methodForSelector:fgSel];
+            if (fi == NULL) return -1;
+            id handles = ((id (*)(id, SEL))fi)(mgr, fgSel);
+            if (handles == nil) return 0;   // 无前台场景（但接口可用）：不缓存，下次仍可解析
+            SEL cntSel = BMSel("count");
+            if (![handles respondsToSelector:cntSel]) return -1;
+            IMP ci = [handles methodForSelector:cntSel];
+            if (ci == NULL) return -1;
+            sCoord = coord;
+            sMainImp = mi;
+            sFgImp = fi;
+            sCntImp = ci;
+        }
+        id mgr = ((id (*)(id, SEL))sMainImp)((id)sCoord, BMSel("mainDisplaySceneManager"));
         if (mgr == nil) return -1;
-        SEL fgSel = BMSel("externalForegroundApplicationSceneHandles");
-        if (![mgr respondsToSelector:fgSel]) return -1;
-        IMP fgImp = [mgr methodForSelector:fgSel];
-        if (fgImp == NULL) return -1;
-        id (*fgFn)(id, SEL) = (id (*)(id, SEL))fgImp;
-        id handles = fgFn(mgr, fgSel);
+        id handles = ((id (*)(id, SEL))sFgImp)(mgr, BMSel("externalForegroundApplicationSceneHandles"));
         if (handles == nil) return 0;
-        SEL cntSel = BMSel("count");
-        if (![handles respondsToSelector:cntSel]) return -1;
-        IMP cntImp = [handles methodForSelector:cntSel];
-        if (cntImp == NULL) return -1;
-        NSUInteger (*cntFn)(id, SEL) = (NSUInteger (*)(id, SEL))cntImp;
-        NSUInteger n = cntFn(handles, cntSel);
+        NSUInteger n = ((NSUInteger (*)(id, SEL))sCntImp)(handles, BMSel("count"));
         if (n > 1000) return -1;
-        count = (NSInteger)n;
+        return (NSInteger)n;
     } @catch (id e) {
-        count = -1;
+        return -1;
     }
-    return count;
+}
+
+/// 偏好 plist 权威路径：dladdr 自定位本 dylib 真实加载路径（<jbroot>/usr/lib/TweakInject/…）掐出越狱根；
+/// 兜底 /var/jb 符号链接。与通知常驻岛 vnode 偏好监听同款定位方式，绝不硬编码 jbroot 随机路径。
+static NSString *BMJbrootPrefsPath(void) {
+    static NSString *path = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *jbroot = nil;
+        Dl_info info;
+        if (dladdr((void *)&BMJbrootPrefsPath, &info) && info.dli_fname) {
+            NSString *selfPath = [NSString stringWithUTF8String:info.dli_fname];
+            NSRange r = [selfPath rangeOfString:BMStr("/usr/lib/TweakInject/")];
+            if (r.location != NSNotFound) jbroot = [selfPath substringToIndex:r.location];
+        }
+        if (jbroot == nil) jbroot = BMStr("/var/jb");
+        path = [jbroot stringByAppendingString:BMStr("/var/mobile/Library/Preferences/com.jiboteng.bordermarquee.plist")];
+    });
+    return path;
+}
+
+// vnode 偏好监听（0.4.54）：只在 plist 被写 / 原子替换时醒来，零轮询零定时器；
+// 事件只触发一次重读快照（主线程），平时任何事件路径都不再读偏好。
+// 设置页经 cfprefsd 原子替换写盘：旧 inode 收 RENAME/DELETE → 取消旧源、重开新路径并补读一次；
+// EV_WRITE/EV_ATTRIB → 直接补读一次。plist 尚未创建时挂目录兜底源，一出现即切文件源。
+static dispatch_source_t sBMPrefsDirSrc = nil;
+
+static void BMArmPrefsWatch(void) {
+    NSString *path = BMJbrootPrefsPath();
+    if (path.length == 0) return;
+    int fd = open([path fileSystemRepresentation], O_RDONLY);
+    if (fd < 0) {
+        NSString *dir = [path stringByDeletingLastPathComponent];
+        int dfd = open([dir fileSystemRepresentation], O_RDONLY);
+        if (dfd < 0) return;
+        dispatch_source_t dsrc = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, dfd,
+            DISPATCH_VNODE_WRITE | DISPATCH_VNODE_ATTRIB,
+            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        if (!dsrc) { close(dfd); return; }
+        dispatch_source_set_event_handler(dsrc, ^{
+            if (!sBMPrefsDirSrc) return;
+            if (access([path fileSystemRepresentation], R_OK) != 0) return;
+            dispatch_source_t stale = sBMPrefsDirSrc;
+            sBMPrefsDirSrc = nil;
+            if (stale) dispatch_source_cancel(stale);
+            BMArmPrefsWatch();
+            [[BMManager shared] performSelectorOnMainThread:BMSel("applyPrefsReload") withObject:nil waitUntilDone:NO];
+        });
+        dispatch_source_set_cancel_handler(dsrc, ^{ close(dfd); });
+        sBMPrefsDirSrc = dsrc;
+        dispatch_resume(dsrc);
+        return;
+    }
+    dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, fd,
+        DISPATCH_VNODE_WRITE | DISPATCH_VNODE_ATTRIB | DISPATCH_VNODE_RENAME | DISPATCH_VNODE_DELETE,
+        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    if (!src) { close(fd); return; }
+    dispatch_source_set_event_handler(src, ^{
+        unsigned long f = dispatch_source_get_data(src);
+        if (f & (DISPATCH_VNODE_RENAME | DISPATCH_VNODE_DELETE)) {
+            dispatch_source_cancel(src);
+            BMArmPrefsWatch();   // 新文件此刻已就位
+        }
+        [[BMManager shared] performSelectorOnMainThread:BMSel("applyPrefsReload") withObject:nil waitUntilDone:NO];
+    });
+    dispatch_source_set_cancel_handler(src, ^{ close(fd); });
+    dispatch_resume(src);
 }
 
 @implementation BMManager
@@ -1420,6 +1504,8 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
                                     (__bridge CFStringRef)BMStr("com.jiboteng.bordermarquee.prefs"),
                                     NULL,
                                     CFNotificationSuspensionBehaviorDeliverImmediately);
+    // jbroot plist vnode 监听：设置页 / defaults 任意途径改动落盘都能触发一次重读快照（与通知常驻岛同款）
+    BMArmPrefsWatch();
 
     // 一次性启动探针：等 SpringBoard 就绪后读初态并首次评估（只触发一次，不是轮询）
     _bootTimer = [NSTimer timerWithTimeInterval:2.5
@@ -1447,6 +1533,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     } @catch (id e) {
     }
     _sbReady = YES;
+    _visForce = YES;
     [self evaluateVisibility];
 }
 
@@ -1459,11 +1546,20 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
 }
 
 - (void)onPrefsChangedOnMain {
-    // 跨进程偏好变更：先丢掉旧 NSUserDefaults 缓存重新同步，否则拖完滑块仍是旧值（“调了没用”）
+    [self applyPrefsReload];
+}
+
+/// 偏好真的变更时才走到这里（设置页 Darwin 通知 / jbroot plist vnode 事件）：
+/// 重读一次偏好刷新内存快照 + 立即应用日志开关 + 强制走一遍可见性与配置同步
+- (void)applyPrefsReload {
+    if (![NSThread isMainThread]) {
+        [self performSelectorOnMainThread:BMSel("applyPrefsReload") withObject:nil waitUntilDone:NO];
+        return;
+    }
     [BMPrefs reloadDefaults];
-    // 日志开关关闭：立即关闭常驻 fd，之后 BMDebugLog 首行直接返回，不格式化 / 不建文件 / 不写盘
-    if (![BMPrefs boolKey:kBMEnableLog default:YES]) BMCloseDebugLog();
-    // 实际是否有配置变化由 configChanged 精确判断，不再强制全量重建
+    // 日志开关关闭：立即关闭常驻 fd，之后 BMDebugLog 读快照首行直接返回，不格式化 / 不建文件 / 不写盘
+    if (!BMPrefsLogEnabled()) BMCloseDebugLog();
+    _visForce = YES;
     [self evaluateVisibility];
 }
 
@@ -1493,7 +1589,7 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
         [self performSelectorOnMainThread:BMSel("onTestNotify") withObject:nil waitUntilDone:NO];
         return;
     }
-    [BMPrefs reloadDefaults];
+    // 偏好已在变更事件里刷新为内存快照，这里不再重读偏好
     [self flashForNotification];
 }
 
@@ -1842,6 +1938,13 @@ static NSInteger BMCountExternalForegroundAppScenes(void) {
     // 追光流星独立开关：关闭后主屏 / 锁屏不再常显流星（整窗隐藏，不渲染不耗电）；来消息 Siri 跑马灯照常
     BOOL meteorOn = [BMPrefs boolKey:kBMMeteorEnabled default:YES];
     BOOL show = enabled && (_notifyActive || (baseShow && meteorOn));
+
+    // 0.4.54 幂等短路：事件没有改变最终可见结果（重复的前台场景抖动 / 锁屏态与显示无关的变化）
+    // 时直接返回，不再走挂载确认、图层前置、岛环几何计算与配置比较
+    if (!_visForce && show == _lastEvalShow && _notifyActive == _lastEvalNotify) return;
+    _visForce = NO;
+    _lastEvalShow = show;
+    _lastEvalNotify = _notifyActive;
 
     if (!show) {
         [self hideOverlay];
